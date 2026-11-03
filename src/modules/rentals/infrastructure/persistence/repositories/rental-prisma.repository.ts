@@ -312,10 +312,9 @@ export class RentalPrismaRepository implements RentalRepository {
       this.prisma.rental.count({
         where: {
           ...baseWhere,
-          OR: [
-            { endDate: { lt: today } },
-            { status: { in: ['EXPIRED', 'CANCELLED'] } },
-          ],
+          // Los cancelados se muestran aparte («Cancelado»), no como vencidos
+          status: { not: 'CANCELLED' },
+          OR: [{ endDate: { lt: today } }, { status: 'EXPIRED' }],
         },
       }),
     ]);
