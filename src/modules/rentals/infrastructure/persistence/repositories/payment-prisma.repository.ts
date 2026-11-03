@@ -225,7 +225,7 @@ export class PaymentPrismaRepository implements PaymentRepository {
       where: {
         status: 'PENDING',
         dueDate: { lt: startOfTodayLima() },
-        rental: { applicationId: app.id, deletedAt: null },
+        rental: { applicationId: app.id, status: 'ACTIVE', deletedAt: null },
       },
       data: { status: 'OVERDUE' },
     });

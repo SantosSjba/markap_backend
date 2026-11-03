@@ -81,6 +81,20 @@ export class VentasFinanzasOperationsService {
     return assertActiveSaleCurrency(this.references, code);
   }
 
+  private toPayout(body: { paidAt?: string | null; accountId: string }) {
+    const accountId = body.accountId?.trim();
+    if (!accountId)
+      throw new BadRequestException(
+        'Selecciona la cuenta desde la que se pagó.',
+      );
+    return {
+      paidAt: body.paidAt
+        ? parseValidDateOrThrow(body.paidAt, 'Fecha de pago')
+        : undefined,
+      accountId,
+    };
+  }
+
   async listBuyerPayments(f: ListBuyerPaymentsFilters) {
     assertVentasApp(f.applicationSlug);
     return this.finanzas.listBuyerPayments({
@@ -194,16 +208,14 @@ export class VentasFinanzasOperationsService {
   async markCommissionPaid(
     id: string,
     applicationSlug: string | undefined,
-    body?: { paidAt?: string | null },
+    body: { paidAt?: string | null; accountId: string },
   ) {
     const applicationId =
       await this.resolveVentasApplicationId(applicationSlug);
     const row = await this.finanzas.markCommissionPaid(
       id,
       applicationId,
-      body?.paidAt
-        ? parseValidDateOrThrow(body.paidAt, 'Fecha de pago')
-        : undefined,
+      this.toPayout(body),
     );
     if (!row) throw new EntityNotFoundException('SaleCommission', id);
     return row;
@@ -212,16 +224,14 @@ export class VentasFinanzasOperationsService {
   async markCommissionPaymentPartPaid(
     partId: string,
     applicationSlug: string | undefined,
-    body?: { paidAt?: string | null },
+    body: { paidAt?: string | null; accountId: string },
   ) {
     const applicationId =
       await this.resolveVentasApplicationId(applicationSlug);
     const row = await this.finanzas.markCommissionPaymentPartPaid(
       partId,
       applicationId,
-      body?.paidAt
-        ? parseValidDateOrThrow(body.paidAt, 'Fecha de pago')
-        : undefined,
+      this.toPayout(body),
     );
     if (!row)
       throw new EntityNotFoundException('SaleCommissionPaymentPart', partId);
@@ -250,6 +260,7 @@ export class VentasFinanzasOperationsService {
       calculationType: 'PERCENT' | 'FIXED';
       percent?: number | string | null;
       fixedAmount?: number | string | null;
+      exchangeRate?: number | string | null;
       reason: string;
     },
   ) {
@@ -288,6 +299,7 @@ export class VentasFinanzasOperationsService {
       calculationType: body.calculationType,
       percent: body.calculationType === 'PERCENT' ? percent : null,
       fixedAmount: body.calculationType === 'FIXED' ? fixedAmount : null,
+      exchangeRate: toNumber(body.exchangeRate) ?? undefined,
       reason,
     });
     if (!row) throw new EntityNotFoundException('SaleCommission', id);

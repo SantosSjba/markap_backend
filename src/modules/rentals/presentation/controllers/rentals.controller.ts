@@ -54,17 +54,20 @@ function commissionInput(dto: {
   commissionStatus?: 'PENDING' | 'PAID';
   commissionDueDate?: string | null;
   commissionPaidDate?: string | null;
+  commissionAccountId?: string | null;
 }): RentalCommissionInput | undefined {
   if (
     dto.commissionStatus === undefined &&
     dto.commissionDueDate === undefined &&
-    dto.commissionPaidDate === undefined
+    dto.commissionPaidDate === undefined &&
+    dto.commissionAccountId === undefined
   )
     return undefined;
   return {
     status: dto.commissionStatus,
     dueDate: dto.commissionDueDate,
     paidDate: dto.commissionPaidDate,
+    accountId: dto.commissionAccountId,
   };
 }
 
@@ -99,6 +102,11 @@ export class RentalsController {
     required: false,
     enum: ['ACTIVE', 'EXPIRED', 'CANCELLED'],
   })
+  @ApiQuery({
+    name: 'propertyId',
+    required: false,
+    description: 'Filtrar por inmueble (historial de contratos)',
+  })
   @ApiResponse({ status: 200 })
   async list(
     @Query('applicationSlug') applicationSlug?: string,
@@ -106,6 +114,7 @@ export class RentalsController {
     @Query('limit') limit?: string,
     @Query('search') search?: string,
     @Query('status') status?: 'ACTIVE' | 'EXPIRED' | 'CANCELLED',
+    @Query('propertyId') propertyId?: string,
   ) {
     return this.rental.listRentals({
       applicationSlug: applicationSlug ?? 'alquileres',
@@ -113,6 +122,7 @@ export class RentalsController {
       limit: Math.min(50, Math.max(1, parseIntegerQuery(limit, 10, 1, 100))),
       search: search?.trim() || undefined,
       status,
+      propertyId: propertyId?.trim() || undefined,
     });
   }
 

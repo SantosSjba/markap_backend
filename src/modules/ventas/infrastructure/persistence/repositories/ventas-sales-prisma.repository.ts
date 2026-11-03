@@ -5,8 +5,8 @@ import { PrismaService } from '../../../../../shared/infrastructure/database/pri
 import {
   computeNetPayable,
   rebalanceCommissionPartsToNet,
-  roundMoney,
   syncSaleCommissionStatus,
+  percentCommissionAmount,
 } from '../../../../../shared/utils/sale-commission.util';
 import type {
   ListSaleClosingsFilters,
@@ -160,11 +160,14 @@ export class VentasSalesPrismaRepository implements VentasSalesRepository {
           if (c.calculationType !== 'PERCENT' || c.percentApplied == null)
             continue;
           const hasPaid = c.paymentParts.some((p) => p.status === 'PAID');
-          // Con cuotas pagadas la moneda ya no cambia (se bloquea al editar el inmueble)
-          const currency = hasPaid ? c.currency : property.saleCurrency;
+          // Con cuotas pagadas la moneda ya no cambia (se bloquea al editar el inmueble);
+          // la pagada en otra moneda con tipo de cambio conserva su moneda
+          const converted = c.exchangeRate != null;
+          const currency =
+            hasPaid || converted ? c.currency : property.saleCurrency;
           const amount =
             price != null && price > 0
-              ? roundMoney(price * (c.percentApplied / 100))
+              ? percentCommissionAmount(price, c.percentApplied, c.exchangeRate)
               : 0;
           const net = computeNetPayable(amount, c.deductibles);
           const paidSum = c.paymentParts
@@ -217,6 +220,7 @@ export class VentasSalesPrismaRepository implements VentasSalesRepository {
       amount: number;
       currency: string;
       percentApplied?: number | null;
+      exchangeRate?: number | null;
       paymentParts?: {
         partNumber: number;
         label: string | null;
@@ -284,6 +288,7 @@ export class VentasSalesPrismaRepository implements VentasSalesRepository {
               amount: c.amount,
               currency: c.currency,
               percentApplied: c.percentApplied ?? null,
+              exchangeRate: c.exchangeRate ?? null,
               status: 'PENDING',
             },
           });
@@ -1349,9 +1354,11 @@ export class VentasSalesPrismaRepository implements VentasSalesRepository {
         for (const row of processCommissions) {
           let amount = row.amount;
           if (row.calculationType === 'PERCENT' && row.percentApplied != null) {
-            amount =
-              Math.round(data.finalPrice * (row.percentApplied / 100) * 100) /
-              100;
+            amount = percentCommissionAmount(
+              data.finalPrice,
+              row.percentApplied,
+              row.exchangeRate,
+            );
           }
           const deductibles = await tx.saleCommissionDeductible.findMany({
             where: { saleCommissionId: row.id },

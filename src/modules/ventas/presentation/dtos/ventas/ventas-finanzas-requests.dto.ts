@@ -18,6 +18,27 @@ export class MarkPaidDto {
   paidAt?: string | null;
 }
 
+/** Pago de una comisión al asesor: fecha y cuenta de la empresa desde la que salió */
+export class MarkCommissionPaidDto {
+  static readonly isZodDto = true;
+  static readonly schema: z.ZodType = z.strictObject({
+    paidAt: optionalValue(
+      z.string({ error: 'El campo «fecha de pago» debe ser un texto.' }),
+    ),
+    accountId: z.preprocess(
+      primitiveText,
+      z
+        .string({ error: 'Selecciona la cuenta desde la que se pagó.' })
+        .refine(isProvided, {
+          error: 'Selecciona la cuenta desde la que se pagó.',
+        }),
+    ),
+  });
+
+  paidAt?: string | null;
+  accountId!: string;
+}
+
 export class CreateDocumentationCostDto {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
@@ -137,6 +158,7 @@ export class UpdateCommissionDto {
     }),
     percent: optionalValue(numericInput),
     fixedAmount: optionalValue(numericInput),
+    exchangeRate: optionalValue(numericInput),
     reason: z.preprocess(
       primitiveText,
       z
@@ -150,6 +172,9 @@ export class UpdateCommissionDto {
   percent?: number | null;
 
   fixedAmount?: number | null;
+
+  /** En % con moneda distinta a la de la venta */
+  exchangeRate?: number | string | null;
 
   reason!: string;
 }

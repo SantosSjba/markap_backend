@@ -7182,6 +7182,7 @@
       "ApiQuery({ name: 'limit', required: false, description: 'Items por página' })",
       "ApiQuery({\n    name: 'search',\n    required: false,\n    description: 'Buscar por código, propiedad, inquilino o propietario',\n  })",
       "ApiQuery({\n    name: 'status',\n    required: false,\n    enum: ['ACTIVE', 'EXPIRED', 'CANCELLED'],\n  })",
+      "ApiQuery({\n    name: 'propertyId',\n    required: false,\n    description: 'Filtrar por inmueble (historial de contratos)',\n  })",
       "ApiResponse({ status: 200 })"
     ]
   },
@@ -8426,6 +8427,196 @@
       "Get()",
       "ApiOperation({ summary: 'Healthcheck para Coolify / load balancer' })",
       "ApiOkResponse({ description: 'API operativa' })"
+    ]
+  },
+  {
+    "controller": "CompanyAccountsController",
+    "classDecorators": [
+      "ApiTags('Cuentas de la empresa')",
+      "RequiresApplication({ fromRequest: true, fallback: ['alquileres', 'ventas'] })",
+      "Controller('company-accounts')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "catalog",
+    "decorators": [
+      "Get('catalog')",
+      "ApiOperation({\n    summary:\n      'Tipos de cuenta y entidades (bancos, cajas y billeteras del Perú)',\n  })"
+    ]
+  },
+  {
+    "controller": "CompanyAccountsController",
+    "classDecorators": [
+      "ApiTags('Cuentas de la empresa')",
+      "RequiresApplication({ fromRequest: true, fallback: ['alquileres', 'ventas'] })",
+      "Controller('company-accounts')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "list",
+    "decorators": [
+      "Get()",
+      "ApiOperation({ summary: 'Cuentas de la empresa de una aplicación' })",
+      "ApiQuery({\n    name: 'applicationSlug',\n    required: true,\n    enum: ['alquileres', 'ventas'],\n  })",
+      "ApiQuery({\n    name: 'includeInactive',\n    required: false,\n    description:\n      'Incluir desactivadas (configuración); por defecto solo activas',\n  })",
+      "ApiResponse({ status: 200 })"
+    ]
+  },
+  {
+    "controller": "CompanyAccountsController",
+    "classDecorators": [
+      "ApiTags('Cuentas de la empresa')",
+      "RequiresApplication({ fromRequest: true, fallback: ['alquileres', 'ventas'] })",
+      "Controller('company-accounts')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "create",
+    "decorators": [
+      "Post()",
+      "ApiOperation({ summary: 'Registrar cuenta, billetera o caja' })",
+      "ApiQuery({\n    name: 'applicationSlug',\n    required: true,\n    enum: ['alquileres', 'ventas'],\n  })",
+      "ApiResponse({ status: 201 })"
+    ]
+  },
+  {
+    "controller": "CompanyAccountsController",
+    "classDecorators": [
+      "ApiTags('Cuentas de la empresa')",
+      "RequiresApplication({ fromRequest: true, fallback: ['alquileres', 'ventas'] })",
+      "Controller('company-accounts')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "update",
+    "decorators": [
+      "Patch(':id')",
+      "ApiOperation({ summary: 'Editar, activar o desactivar una cuenta' })",
+      "ApiQuery({\n    name: 'applicationSlug',\n    required: true,\n    enum: ['alquileres', 'ventas'],\n  })",
+      "ApiResponse({ status: 200 })"
+    ]
+  },
+  {
+    "controller": "CompanyAccountsController",
+    "classDecorators": [
+      "ApiTags('Cuentas de la empresa')",
+      "RequiresApplication({ fromRequest: true, fallback: ['alquileres', 'ventas'] })",
+      "Controller('company-accounts')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "remove",
+    "decorators": [
+      "Delete(':id')",
+      "ApiOperation({\n    summary: 'Eliminar una cuenta (los pagos ya registrados la conservan)',\n  })",
+      "ApiQuery({\n    name: 'applicationSlug',\n    required: true,\n    enum: ['alquileres', 'ventas'],\n  })",
+      "ApiResponse({ status: 200 })"
+    ]
+  },
+  {
+    "controller": "VentasCompanyCommissionsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Comisión de la inmobiliaria')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-company-commissions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "list",
+    "decorators": [
+      "Get()",
+      "ApiOperation({\n    summary:\n      'Comisiones que cobra la inmobiliaria (totales por moneda y por cuenta)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'page', required: false })",
+      "ApiQuery({ name: 'limit', required: false })",
+      "ApiQuery({ name: 'status', required: false, enum: ['PENDING', 'PAID'] })",
+      "ApiQuery({ name: 'search', required: false })",
+      "ApiQuery({ name: 'saleClosingId', required: false })",
+      "ApiQuery({\n    name: 'dateField',\n    required: false,\n    enum: ['closedAt', 'paidAt'],\n  })",
+      "ApiQuery({ name: 'startDate', required: false, description: 'YYYY-MM-DD' })",
+      "ApiQuery({ name: 'endDate', required: false, description: 'YYYY-MM-DD' })"
+    ]
+  },
+  {
+    "controller": "VentasCompanyCommissionsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Comisión de la inmobiliaria')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-company-commissions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "findByClosing",
+    "decorators": [
+      "Get('closings/:closingId')",
+      "ApiOperation({\n    summary:\n      'Comisión de la inmobiliaria de un cierre (null si no se registró)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "VentasCompanyCommissionsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Comisión de la inmobiliaria')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-company-commissions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "upsert",
+    "decorators": [
+      "Put('closings/:closingId')",
+      "ApiOperation({\n    summary:\n      'Registrar o editar la comisión de la inmobiliaria (% del precio final o monto fijo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "VentasCompanyCommissionsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Comisión de la inmobiliaria')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-company-commissions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "markCollected",
+    "decorators": [
+      "Patch(':id/mark-collected')",
+      "ApiOperation({\n    summary: 'Registrar el cobro: fecha y cuenta de la empresa donde ingresó',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "VentasCompanyCommissionsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Comisión de la inmobiliaria')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-company-commissions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "markPending",
+    "decorators": [
+      "Patch(':id/mark-pending')",
+      "ApiOperation({\n    summary: 'Volver la comisión a pendiente (borra fecha y cuenta de cobro)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "VentasReportsController",
+    "classDecorators": [
+      "ApiTags('Ventas — Reportes')",
+      "RequiresApplication('ventas')",
+      "Controller('ventas-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "commissions",
+    "decorators": [
+      "Get('commissions')",
+      "ApiOperation({\n    summary:\n      'Comisiones del periodo: cobradas y por cobrar por la inmobiliaria y pagadas a asesores, por cuenta',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'startDate', required: false, description: 'YYYY-MM-DD' })",
+      "ApiQuery({ name: 'endDate', required: false, description: 'YYYY-MM-DD' })"
     ]
   }
 ]

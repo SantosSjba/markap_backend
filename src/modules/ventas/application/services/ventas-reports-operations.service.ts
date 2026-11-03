@@ -14,6 +14,11 @@ import {
   VENTAS_REPORTS_REPOSITORY,
   type VentasReportsRepository,
 } from '../../domain/repositories/ventas-reports.repository';
+import {
+  VENTAS_COMPANY_COMMISSION_REPOSITORY,
+  type VentasCompanyCommissionRepository,
+} from '../../domain/repositories/ventas-company-commission.repository';
+import { sumByCompanyAccount } from '../../../company-accounts/domain/company-account.catalog';
 
 const VENTAS_SLUG = 'ventas';
 
@@ -76,6 +81,8 @@ export class VentasReportsOperationsService {
     private readonly reports: VentasReportsRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applicationRepository: ApplicationRepository,
+    @Inject(VENTAS_COMPANY_COMMISSION_REPOSITORY)
+    private readonly companyCommissions: VentasCompanyCommissionRepository,
   ) {}
 
   private async resolveApplicationId(
@@ -143,6 +150,79 @@ export class VentasReportsOperationsService {
       startDate: start,
       endDate: end,
     });
+  }
+
+  /**
+   * Comisiones del periodo: lo que cobró la inmobiliaria (por fecha de cobro), lo que
+   * queda por cobrar de las ventas cerradas en el periodo y lo pagado a asesores,
+   * cada uno con la cuenta de la empresa donde ingresó o desde donde salió.
+   */
+  async commissions(
+    applicationSlug: string | undefined,
+    startDate?: string,
+    endDate?: string,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const { start, end } = parseRange(startDate, endDate);
+    const all = {
+      applicationId,
+      page: 1,
+      limit: 10_000,
+      startDate: start,
+      endDate: end,
+    };
+    const [collected, pending, payouts] = await Promise.all([
+      this.companyCommissions.list({
+        ...all,
+        status: 'PAID',
+        dateField: 'paidAt',
+      }),
+      this.companyCommissions.list({
+        ...all,
+        status: 'PENDING',
+        dateField: 'closedAt',
+      }),
+      this.reports.getAgentCommissionPayouts({
+        applicationId,
+        startDate: start,
+        endDate: end,
+      }),
+    ]);
+    const byCurrency = (rows: { currency: string; amount: number }[]) => {
+      const totals = new Map<
+        string,
+        { currency: string; count: number; amount: number }
+      >();
+      for (const r of rows) {
+        const t = totals.get(r.currency) ?? {
+          currency: r.currency,
+          count: 0,
+          amount: 0,
+        };
+        t.count += 1;
+        t.amount = Math.round((t.amount + r.amount) * 100) / 100;
+        totals.set(r.currency, t);
+      }
+      return [...totals.values()].sort((a, b) =>
+        a.currency.localeCompare(b.currency),
+      );
+    };
+    return {
+      companyCollected: {
+        totalsByCurrency: byCurrency(collected.items),
+        byAccount: collected.paidByAccount,
+        items: collected.items,
+      },
+      companyPending: {
+        totalsByCurrency: byCurrency(pending.items),
+        items: pending.items,
+      },
+      agentPayouts: {
+        totalsByCurrency: byCurrency(payouts),
+        byAccount: sumByCompanyAccount(payouts),
+        items: payouts,
+      },
+    };
   }
 
   /** Resúmenes por moneda de la pantalla Reportes (granularidad: mes o año) */

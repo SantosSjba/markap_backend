@@ -33,8 +33,18 @@ import type {
 } from '../../../domain/repositories/report.repository';
 import { computeRentalFinancialBreakdown } from '../../../domain/utils/rental-financial-breakdown.util';
 import { sumCollectedCommissionsByCurrency } from '../../../domain/utils/rental-commission.util';
+import {
+  COMPANY_ACCOUNT_SUMMARY_SELECT,
+  sumByCompanyAccount,
+  toCompanyAccountSummary,
+} from '../../../../company-accounts/domain/company-account.catalog';
 import { ReportPrismaMapper } from '../mappers/report-prisma.mapper';
 import { legacyRentalCode } from '../../../domain/utils/rental-code.util';
+
+/** Un contrato cancelado conserva su comisión sólo si ya se cobró. */
+const COMMISSION_STILL_COUNTS: Prisma.RentalWhereInput = {
+  OR: [{ status: { not: 'CANCELLED' } }, { commissionStatus: 'PAID' }],
+};
 
 /** Campos de la distribución financiera que necesita el cálculo de montos. */
 const FINANCIAL_CONFIG_CALC_SELECT = {
@@ -574,6 +584,7 @@ export class ReportPrismaRepository implements ReportRepository {
         deletedAt: null,
         ...(status ? { status } : {}),
         ...dateWhere,
+        AND: [COMMISSION_STILL_COUNTS],
       },
       include: {
         property: {
@@ -650,6 +661,7 @@ export class ReportPrismaRepository implements ReportRepository {
         applicationId: app.id,
         deletedAt: null,
         // Sin filtro de estado: los totales pendientes/cobrados cuentan todo; el estado filtra las filas
+        AND: [COMMISSION_STILL_COUNTS],
         ...(q
           ? {
               OR: [
@@ -675,6 +687,7 @@ export class ReportPrismaRepository implements ReportRepository {
           include: { client: { select: { fullName: true } } },
         },
         financialConfig: { select: FINANCIAL_CONFIG_CALC_SELECT },
+        commissionAccount: { select: COMPANY_ACCOUNT_SUMMARY_SELECT },
       },
       // Pendientes primero por fecha estimada; luego los cobrados más recientes
       orderBy: [
@@ -735,6 +748,7 @@ export class ReportPrismaRepository implements ReportRepository {
         r.commissionDueDate ? formatDateOnly(r.commissionDueDate) : null,
         r.commissionPaidDate ? formatDateOnly(r.commissionPaidDate) : null,
         !paid && !!r.commissionDueDate && r.commissionDueDate < today,
+        toCompanyAccountSummary(r.commissionAccount),
       );
     });
 
@@ -761,6 +775,7 @@ export class ReportPrismaRepository implements ReportRepository {
       visible.length,
       filters.page,
       filters.limit,
+      sumByCompanyAccount(items.filter((item) => item.status === 'PAID')),
     );
   }
 
@@ -842,7 +857,8 @@ export class ReportPrismaRepository implements ReportRepository {
           periodYear: year,
           periodMonth: month,
           status: { in: ['PENDING', 'OVERDUE', 'PARTIAL'] },
-          rental,
+          // Lo pendiente de un contrato cancelado ya no se espera cobrar
+          rental: { ...rental, status: 'ACTIVE' },
         },
         _sum: { amount: true, paidAmount: true },
       }),

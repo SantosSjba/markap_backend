@@ -7,6 +7,7 @@ import {
   primitiveText,
 } from '../../../../../shared/presentation/validation/input-schemas';
 import {
+  commissionAccountInput,
   commissionDateInput,
   commissionStatusInput,
 } from './rental-commission.schema';
@@ -86,6 +87,7 @@ export class CreateRentalDto {
     commissionStatus: commissionStatusInput,
     commissionDueDate: commissionDateInput,
     commissionPaidDate: commissionDateInput,
+    commissionAccountId: commissionAccountInput,
   });
 
   @ApiPropertyOptional({ default: 'alquileres' })
@@ -155,4 +157,11 @@ export class CreateRentalDto {
     nullable: true,
   })
   commissionPaidDate?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Cuenta de la empresa donde ingresó la comisión (obligatoria si está PAID)',
+    nullable: true,
+  })
+  commissionAccountId?: string | null;
 }

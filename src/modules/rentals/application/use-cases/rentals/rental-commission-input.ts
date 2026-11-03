@@ -9,6 +9,8 @@ export interface RentalCommissionInput {
   status?: RentalCommissionStatus;
   dueDate?: string | null;
   paidDate?: string | null;
+  /** Cuenta de la empresa donde ingresó el cobro */
+  accountId?: string | null;
 }
 
 export function toRentalCommissionPatch(
@@ -25,5 +27,7 @@ export function toRentalCommissionPatch(
       input.paidDate !== undefined
         ? parseDateOnlyOrNull(input.paidDate)
         : undefined,
+    commissionAccountId:
+      input.accountId !== undefined ? input.accountId || null : undefined,
   };
 }

@@ -77,6 +77,7 @@ export class RentalCommissionsController {
       status: dto.status,
       dueDate: dto.dueDate,
       paidDate: dto.paidDate,
+      accountId: dto.accountId,
     });
   }
 }

@@ -1,0 +1,45 @@
+// Cuentas de la empresa (bancos, billeteras, caja) por aplicación
+
+/// Cuenta o billetera donde la empresa recibe o desde donde paga dinero (comisiones).
+model CompanyAccount {
+  id              String  @id @default(uuid())
+  applicationId   String  @map("application_id")
+  /// BANK_ACCOUNT | DIGITAL_WALLET | CASH
+  kind            String
+  /// Código del catálogo de entidades (BCP, BBVA, YAPE, PLIN, CASH, OTHER_BANK…)
+  institutionCode String  @map("institution_code")
+  /// Nombre de la entidad cuando el código es «otro»
+  institutionName String? @map("institution_name")
+  /// SAVINGS | CHECKING (solo cuentas bancarias)
+  accountType     String? @map("account_type")
+  currency        String  @default("PEN")
+  /// Número de cuenta; en billeteras, el celular asociado
+  accountNumber   String? @map("account_number")
+  /// Código de cuenta interbancario (20 dígitos)
+  cci             String?
+  holderName      String  @map("holder_name")
+  holderDocument  String? @map("holder_document")
+  /// Nombre corto para reconocerla al registrar pagos
+  alias           String?
+  notes           String? @db.Text
+
+  isActive Boolean @default(true) @map("is_active")
+
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  createdBy String?   @map("created_by")
+  updatedBy String?   @map("updated_by")
+  deletedAt DateTime? @map("deleted_at")
+  deletedBy String?   @map("deleted_by")
+
+  application               Application                 @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  rentalCommissions         Rental[]                    @relation("RentalCommissionAccount")
+  saleCommissionPayouts     SaleCommission[]            @relation("SaleCommissionPaidFromAccount")
+  saleCommissionPartPayouts SaleCommissionPaymentPart[] @relation("SaleCommissionPartPaidFromAccount")
+  saleCompanyCommissions    SaleCompanyCommission[]     @relation("SaleCompanyCommissionAccount")
+
+  @@index([applicationId])
+  @@index([isActive])
+  @@index([deletedAt])
+  @@map("company_accounts")
+}

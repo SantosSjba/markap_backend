@@ -218,6 +218,7 @@ model SaleClosing {
   buyer              Client                  @relation("SaleClosingBuyer", fields: [buyerClientId], references: [id], onDelete: Restrict)
   agent              Agent?                  @relation(fields: [agentId], references: [id], onDelete: SetNull)
   commissions        SaleCommission[]
+  companyCommission  SaleCompanyCommission?
   buyerPayments      SaleBuyerPayment[]
   documentationCosts SaleDocumentationCost[]
 
@@ -232,32 +233,37 @@ model SaleClosing {
 }
 
 model SaleCommission {
-  id              String    @id @default(uuid())
-  applicationId   String    @map("application_id")
+  id                String    @id @default(uuid())
+  applicationId     String    @map("application_id")
   /// Comisión definida al crear el proceso
-  saleProcessId   String?   @map("sale_process_id")
+  saleProcessId     String?   @map("sale_process_id")
   /// Vinculada al cierre (varias comisiones por cierre)
-  saleClosingId   String?   @map("sale_closing_id")
-  agentId         String    @map("agent_id")
+  saleClosingId     String?   @map("sale_closing_id")
+  agentId           String    @map("agent_id")
   /// PERCENT | FIXED
-  calculationType String    @default("PERCENT") @map("calculation_type")
-  amount          Float
+  calculationType   String    @default("PERCENT") @map("calculation_type")
+  amount            Float
   /// Moneda de la comisión, sus deducibles y cuotas (en % = moneda del precio del inmueble)
-  currency        String    @default("PEN")
+  currency          String    @default("PEN")
   /// Porcentaje (0–100) cuando calculationType = PERCENT
-  percentApplied  Float?    @map("percent_applied")
+  percentApplied    Float?    @map("percent_applied")
+  /// En % pagada en otra moneda que la venta: 1 unidad de la venta = exchangeRate de la comisión
+  exchangeRate      Float?    @map("exchange_rate")
   /// PENDING | PARTIAL | PAID | CANCELLED (proceso caído o anulado)
-  status          String    @default("PENDING")
-  paidAt          DateTime? @map("paid_at")
+  status            String    @default("PENDING")
+  paidAt            DateTime? @map("paid_at")
+  /// Cuenta de la empresa desde la que se pagó (comisión sin cuotas)
+  paidFromAccountId String?   @map("paid_from_account_id")
 
   createdAt DateTime @default(now()) @map("created_at")
 
-  application  Application                 @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  saleProcess  SaleProcess?                @relation(fields: [saleProcessId], references: [id], onDelete: Cascade)
-  closing      SaleClosing?                @relation(fields: [saleClosingId], references: [id], onDelete: Cascade)
-  agent        Agent                       @relation(fields: [agentId], references: [id], onDelete: Restrict)
-  paymentParts SaleCommissionPaymentPart[]
-  deductibles  SaleCommissionDeductible[]
+  paidFromAccount CompanyAccount?             @relation("SaleCommissionPaidFromAccount", fields: [paidFromAccountId], references: [id], onDelete: Restrict)
+  application     Application                 @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  saleProcess     SaleProcess?                @relation(fields: [saleProcessId], references: [id], onDelete: Cascade)
+  closing         SaleClosing?                @relation(fields: [saleClosingId], references: [id], onDelete: Cascade)
+  agent           Agent                       @relation(fields: [agentId], references: [id], onDelete: Restrict)
+  paymentParts    SaleCommissionPaymentPart[]
+  deductibles     SaleCommissionDeductible[]
 
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
   createdBy String?  @map("created_by")
@@ -272,21 +278,61 @@ model SaleCommission {
   @@map("sale_commissions")
 }
 
+/// Comisión que cobra la inmobiliaria por la venta (ingreso de la empresa), una por cierre.
+model SaleCompanyCommission {
+  id              String    @id @default(uuid())
+  applicationId   String    @map("application_id")
+  saleClosingId   String    @unique @map("sale_closing_id")
+  /// PERCENT | FIXED
+  calculationType String    @default("PERCENT") @map("calculation_type")
+  /// Porcentaje (0–100) sobre el precio final cuando calculationType = PERCENT
+  percentApplied  Float?    @map("percent_applied")
+  amount          Float
+  currency        String    @default("PEN")
+  /// PENDING | PAID
+  status          String    @default("PENDING")
+  /// Fecha estimada de cobro
+  dueDate         DateTime? @map("due_date")
+  /// Fecha efectiva de cobro: ubica el ingreso en los reportes
+  paidAt          DateTime? @map("paid_at")
+  /// Cuenta de la empresa donde ingresó
+  accountId       String?   @map("account_id")
+  notes           String?   @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  createdBy String?  @map("created_by")
+  updatedBy String?  @map("updated_by")
+
+  application Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  closing     SaleClosing     @relation(fields: [saleClosingId], references: [id], onDelete: Cascade)
+  account     CompanyAccount? @relation("SaleCompanyCommissionAccount", fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([applicationId])
+  @@index([status])
+  @@index([paidAt])
+  @@index([accountId])
+  @@map("sale_company_commissions")
+}
+
 /// Cuota del pago de comisión al asesor (configurable al crear el proceso).
 model SaleCommissionPaymentPart {
-  id               String    @id @default(uuid())
-  saleCommissionId String    @map("sale_commission_id")
-  partNumber       Int       @map("part_number")
-  label            String?
-  amount           Float
-  dueDate          DateTime? @map("due_date")
+  id                String    @id @default(uuid())
+  saleCommissionId  String    @map("sale_commission_id")
+  partNumber        Int       @map("part_number")
+  label             String?
+  amount            Float
+  dueDate           DateTime? @map("due_date")
   /// PENDING | PAID
-  status           String    @default("PENDING")
-  paidAt           DateTime? @map("paid_at")
+  status            String    @default("PENDING")
+  paidAt            DateTime? @map("paid_at")
+  /// Cuenta de la empresa desde la que se pagó la cuota
+  paidFromAccountId String?   @map("paid_from_account_id")
 
   createdAt DateTime @default(now()) @map("created_at")
 
-  saleCommission SaleCommission @relation(fields: [saleCommissionId], references: [id], onDelete: Cascade)
+  saleCommission  SaleCommission  @relation(fields: [saleCommissionId], references: [id], onDelete: Cascade)
+  paidFromAccount CompanyAccount? @relation("SaleCommissionPartPaidFromAccount", fields: [paidFromAccountId], references: [id], onDelete: Restrict)
 
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
   createdBy String?  @map("created_by")

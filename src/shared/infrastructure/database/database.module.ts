@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CompanyAccountsPersistenceModule } from '../../../modules/company-accounts/infrastructure/persistence/company-accounts-persistence.module';
 import { ArquitecturaPersistenceModule } from '../../../modules/arquitectura/infrastructure/persistence/arquitectura-persistence.module';
 import { ContabilidadPersistenceModule } from '../../../modules/contabilidad/infrastructure/persistence/contabilidad-persistence.module';
 import { CrmPersistenceModule } from '../../../modules/crm/infrastructure/persistence/crm-persistence.module';
@@ -23,6 +24,7 @@ import { PrismaModule } from './prisma.module';
     ArquitecturaPersistenceModule,
     ProduccionPersistenceModule,
     ContabilidadPersistenceModule,
+    CompanyAccountsPersistenceModule,
   ],
   exports: [
     PrismaModule,
@@ -36,6 +38,7 @@ import { PrismaModule } from './prisma.module';
     ArquitecturaPersistenceModule,
     ProduccionPersistenceModule,
     ContabilidadPersistenceModule,
+    CompanyAccountsPersistenceModule,
   ],
 })
 export class DatabaseModule {}

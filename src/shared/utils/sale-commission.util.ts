@@ -310,3 +310,15 @@ export function mapCommissionEnrichment(row: {
     netPayable,
   };
 }
+
+/**
+ * Comisión en % del precio de venta. Si se paga en otra moneda, `exchangeRate` es cuántas
+ * unidades de la moneda de la comisión vale 1 unidad de la moneda de la venta.
+ */
+export function percentCommissionAmount(
+  price: number,
+  percent: number,
+  exchangeRate?: number | null,
+): number {
+  return roundMoney(price * (percent / 100) * (exchangeRate ?? 1));
+}

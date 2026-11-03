@@ -103,6 +103,7 @@ export interface VentasSalesRepository {
       amount: number;
       currency: string;
       percentApplied?: number | null;
+      exchangeRate?: number | null;
       paymentParts?: {
         partNumber: number;
         label: string | null;

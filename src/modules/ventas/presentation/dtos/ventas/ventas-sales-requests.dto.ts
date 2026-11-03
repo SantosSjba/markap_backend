@@ -75,6 +75,7 @@ export class ProcessCommissionDto {
     currency: optionalValue(
       z.string({ error: 'El campo «moneda» debe ser un texto.' }),
     ),
+    exchangeRate: optionalValue(numericInput),
     paymentParts: optionalValue(
       z.array(
         z.lazy(() => CommissionPaymentPartDto.schema),
@@ -97,8 +98,11 @@ export class ProcessCommissionDto {
 
   fixedAmount?: number | null;
 
-  /** Moneda del monto fijo; en % se usa la del precio del inmueble */
+  /** Moneda de la comisión; por defecto la del precio del inmueble */
   currency?: string | null;
+
+  /** En % con otra moneda: 1 unidad de la moneda de la venta = exchangeRate de la comisión */
+  exchangeRate?: number | string | null;
 
   paymentParts?: CommissionPaymentPartDto[];
 

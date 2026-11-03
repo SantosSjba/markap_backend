@@ -1,5 +1,8 @@
 import type { Prisma } from '@prisma/client';
-import { rebalanceCommissionPartsToNet } from './sale-commission.util';
+import {
+  percentCommissionAmount,
+  rebalanceCommissionPartsToNet,
+} from './sale-commission.util';
 
 type Part = {
   id: string;
@@ -93,5 +96,15 @@ describe('rebalanceCommissionPartsToNet', () => {
     ]);
     await rebalanceCommissionPartsToNet(tx, 'c', 1500);
     expect(rows.map((r) => r.amount)).toEqual([900, 600]);
+  });
+});
+
+describe('percentCommissionAmount', () => {
+  it('en la moneda de la venta es el % del precio', () => {
+    expect(percentCommissionAmount(98000, 3)).toBe(2940);
+  });
+
+  it('en otra moneda aplica el tipo de cambio (venta en US$, comisión en S/)', () => {
+    expect(percentCommissionAmount(98000, 3, 3.75)).toBe(11025);
   });
 });

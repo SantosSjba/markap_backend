@@ -1,3 +1,7 @@
+import type {
+  CompanyAccountSummary,
+  CompanyAccountTotal,
+} from '../../../company-accounts/domain/company-account.catalog';
 import type { RentalFinancialCurrencyTotals } from '../utils/rental-financial-breakdown.util';
 
 /** Resumen numérico de indicadores de reportes. */
@@ -137,6 +141,8 @@ export class RentalCommissionItem {
     public readonly paidDate: string | null,
     /** Pendiente con fecha estimada ya pasada */
     public readonly isOverdue: boolean,
+    /** Cuenta de la empresa donde ingresó el cobro */
+    public readonly account: CompanyAccountSummary | null = null,
   ) {}
 }
 
@@ -159,6 +165,8 @@ export class RentalCommissionsList {
     public readonly total: number,
     public readonly page: number,
     public readonly limit: number,
+    /** Comisiones cobradas por cuenta de la empresa y moneda */
+    public readonly paidByAccount: CompanyAccountTotal[] = [],
   ) {}
 }
 

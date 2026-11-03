@@ -21,11 +21,13 @@ model Rental {
   enableCollectionAlerts Boolean @default(true) @map("enable_collection_alerts")
 
   /// Cobro de la comisión (ingreso de la distribución financiera): un solo pago, PENDING | PAID
-  commissionStatus   String    @default("PENDING") @map("commission_status")
+  commissionStatus    String    @default("PENDING") @map("commission_status")
   /// Fecha estimada de cobro (seguimiento)
-  commissionDueDate  DateTime? @map("commission_due_date")
+  commissionDueDate   DateTime? @map("commission_due_date")
   /// Fecha efectiva de cobro: define el mes del ingreso en los reportes
-  commissionPaidDate DateTime? @map("commission_paid_date")
+  commissionPaidDate  DateTime? @map("commission_paid_date")
+  /// Cuenta de la empresa donde ingresó la comisión
+  commissionAccountId String?   @map("commission_account_id")
 
   lastCommunicationNote String?   @map("last_communication_note") @db.Text
   lastCommunicationDate DateTime? @map("last_communication_date")
@@ -37,10 +39,11 @@ model Rental {
   deletedAt DateTime? @map("deleted_at")
   deletedBy String?   @map("deleted_by")
 
-  application Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  property    Property       @relation(fields: [propertyId], references: [id], onDelete: Restrict)
-  tenant      Client         @relation("RentalPrimaryTenant", fields: [tenantId], references: [id], onDelete: Restrict)
-  tenants     RentalTenant[]
+  application       Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  property          Property        @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  tenant            Client          @relation("RentalPrimaryTenant", fields: [tenantId], references: [id], onDelete: Restrict)
+  tenants           RentalTenant[]
+  commissionAccount CompanyAccount? @relation("RentalCommissionAccount", fields: [commissionAccountId], references: [id], onDelete: Restrict)
 
   attachments     RentalAttachment[]
   financialConfig RentalFinancialConfig?
@@ -54,6 +57,7 @@ model Rental {
   @@index([deletedAt])
   @@index([commissionStatus])
   @@index([commissionPaidDate])
+  @@index([commissionAccountId])
   @@map("rentals")
 }
 

@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  commissionAccountInput,
   commissionDateInput,
   commissionStatusInput,
 } from './rental-commission.schema';
@@ -12,6 +13,7 @@ export class UpdateRentalCommissionDto {
     status: commissionStatusInput,
     dueDate: commissionDateInput,
     paidDate: commissionDateInput,
+    accountId: commissionAccountInput,
   });
 
   @ApiProperty({ enum: ['PENDING', 'PAID'], required: false })
@@ -28,4 +30,11 @@ export class UpdateRentalCommissionDto {
     nullable: true,
   })
   paidDate?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Cuenta de la empresa donde ingresó (obligatoria al pasar a PAID)',
+    nullable: true,
+  })
+  accountId?: string | null;
 }

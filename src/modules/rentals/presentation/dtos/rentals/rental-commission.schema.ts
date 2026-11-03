@@ -20,3 +20,12 @@ export const commissionDateInput = z.preprocess(
   (value: unknown) => (value === '' ? null : value),
   isoDateInput.nullish(),
 );
+
+/** Cuenta de la empresa del cobro; vacío o null la borra. */
+export const commissionAccountInput = z.preprocess(
+  (value: unknown) => (value === '' ? null : primitiveText(value)),
+  z
+    .string({ error: 'El campo «cuenta de la comisión» debe ser un texto.' })
+    .max(64, { error: 'El campo «cuenta de la comisión» no es válido.' })
+    .nullish(),
+);

@@ -13,6 +13,8 @@ export interface RentalCommissionState {
   commissionStatus: RentalCommissionStatus;
   commissionDueDate: Date | null;
   commissionPaidDate: Date | null;
+  /** Cuenta de la empresa donde ingresó el cobro */
+  commissionAccountId: string | null;
 }
 
 /** Cambios pedidos; `undefined` conserva el valor actual. */
@@ -20,12 +22,15 @@ export interface RentalCommissionPatch {
   commissionStatus?: RentalCommissionStatus;
   commissionDueDate?: Date | null;
   commissionPaidDate?: Date | null;
+  commissionAccountId?: string | null;
 }
 
 /**
  * Estado resultante del cobro de la comisión:
  * - PAID exige la fecha efectiva de cobro (es la que ubica el ingreso en los reportes).
- * - Volver a PENDING borra la fecha de cobro.
+ * - Al pasar a PAID se indica la cuenta donde ingresó; las pagadas antes de existir
+ *   las cuentas pueden conservarse sin ella.
+ * - Volver a PENDING borra la fecha y la cuenta de cobro.
  */
 export function resolveRentalCommissionState(
   current: RentalCommissionState,
@@ -41,6 +46,7 @@ export function resolveRentalCommissionState(
       commissionStatus: status,
       commissionDueDate: dueDate,
       commissionPaidDate: null,
+      commissionAccountId: null,
     };
   }
   const paidDate =
@@ -52,10 +58,20 @@ export function resolveRentalCommissionState(
       'Indica la fecha de cobro para marcar la comisión como pagada.',
     );
   }
+  const accountId =
+    patch.commissionAccountId !== undefined
+      ? patch.commissionAccountId
+      : current.commissionAccountId;
+  if (!accountId && current.commissionStatus !== 'PAID') {
+    throw new RangeError(
+      'Selecciona la cuenta de la empresa donde ingresó la comisión.',
+    );
+  }
   return {
     commissionStatus: status,
     commissionDueDate: dueDate,
     commissionPaidDate: paidDate,
+    commissionAccountId: accountId,
   };
 }
 

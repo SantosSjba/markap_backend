@@ -7,6 +7,7 @@ import {
   rebalanceCommissionPartsToNet,
   roundMoney,
   syncSaleCommissionStatus,
+  percentCommissionAmount,
 } from '../../../../../shared/utils/sale-commission.util';
 import type {
   CommissionCurrencyTotals,
@@ -17,7 +18,13 @@ import type {
   VentasBuyerPaymentKind,
   VentasDocCostType,
   VentasFinanzasRepository,
+  CommissionPayoutInput,
 } from '../../../domain/repositories/ventas-finanzas.repository';
+import {
+  COMPANY_ACCOUNT_SUMMARY_SELECT,
+  toCompanyAccountSummary,
+} from '../../../../company-accounts/domain/company-account.catalog';
+import { assertUsableCompanyAccount } from '../../../../company-accounts/infrastructure/persistence/assert-usable-company-account';
 import { deriveBuyerPaymentDisplayStatus } from '../mappers/ventas-finanzas-prisma.mapper';
 
 const commissionListInclude = {
@@ -53,9 +60,15 @@ const commissionListInclude = {
     },
   },
   agent: { select: { id: true, fullName: true, type: true } },
-  paymentParts: { orderBy: { partNumber: 'asc' as const } },
+  paidFromAccount: { select: COMPANY_ACCOUNT_SUMMARY_SELECT },
+  paymentParts: {
+    orderBy: { partNumber: 'asc' as const },
+    include: { paidFromAccount: { select: COMPANY_ACCOUNT_SUMMARY_SELECT } },
+  },
   deductibles: { orderBy: { createdAt: 'asc' as const } },
 };
+
+type AccountSummarySource = Parameters<typeof toCompanyAccountSummary>[0];
 
 function enrichCommissionRow(
   row: Record<string, unknown>,
@@ -72,9 +85,15 @@ function enrichCommissionRow(
   ).map((p) => ({
     ...p,
     amount: Number(p.amount),
+    paidFromAccount: toCompanyAccountSummary(
+      p.paidFromAccount as AccountSummarySource,
+    ),
   }));
   return {
     ...row,
+    paidFromAccount: toCompanyAccountSummary(
+      row.paidFromAccount as AccountSummarySource,
+    ),
     paymentParts,
     deductibles,
     ...mapCommissionEnrichment({ amount, deductibles, paymentParts }),
@@ -397,7 +416,7 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
   async markCommissionPaid(
     id: string,
     applicationId: string,
-    paidAt?: Date,
+    payment: CommissionPayoutInput,
   ): Promise<unknown> {
     const row = await this.prisma.saleCommission.findFirst({
       where: { id, applicationId },
@@ -425,11 +444,15 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
         );
     }
 
-    const when = paidAt ?? new Date();
+    const when = payment.paidAt ?? new Date();
+    const paidFromAccountId = payment.accountId;
     await this.prisma.$transaction(async (tx) => {
+      await assertUsableCompanyAccount(tx, applicationId, paidFromAccountId, {
+        currency: row.currency,
+      });
       await tx.saleCommissionPaymentPart.updateMany({
         where: { saleCommissionId: id, status: { not: 'PAID' } },
-        data: { status: 'PAID', paidAt: when },
+        data: { status: 'PAID', paidAt: when, paidFromAccountId },
       });
       await syncSaleCommissionStatus(tx, id);
       const partCount = await tx.saleCommissionPaymentPart.count({
@@ -438,7 +461,7 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
       if (partCount === 0) {
         await tx.saleCommission.update({
           where: { id },
-          data: { status: 'PAID', paidAt: when },
+          data: { status: 'PAID', paidAt: when, paidFromAccountId },
         });
       }
     });
@@ -453,7 +476,7 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
   async markCommissionPaymentPartPaid(
     partId: string,
     applicationId: string,
-    paidAt?: Date,
+    payment: CommissionPayoutInput,
   ): Promise<unknown> {
     const part = await this.prisma.saleCommissionPaymentPart.findFirst({
       where: { id: partId, saleCommission: { applicationId } },
@@ -485,11 +508,18 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
         );
     }
 
-    const when = paidAt ?? new Date();
+    const when = payment.paidAt ?? new Date();
     await this.prisma.$transaction(async (tx) => {
+      await assertUsableCompanyAccount(tx, applicationId, payment.accountId, {
+        currency: part.saleCommission.currency,
+      });
       await tx.saleCommissionPaymentPart.update({
         where: { id: partId },
-        data: { status: 'PAID', paidAt: when },
+        data: {
+          status: 'PAID',
+          paidAt: when,
+          paidFromAccountId: payment.accountId,
+        },
       });
       await syncSaleCommissionStatus(tx, part.saleCommissionId);
     });
@@ -551,7 +581,7 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
     const pct = row.percentApplied ?? profile?.commissionPercent ?? null;
     if (pct == null) return null;
 
-    const amount = Math.round(basePrice * (pct / 100) * 100) / 100;
+    const amount = percentCommissionAmount(basePrice, pct, row.exchangeRate);
     const net = computeNetPayable(amount, row.deductibles);
 
     await this.prisma.$transaction(async (tx) => {
@@ -577,18 +607,24 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
       calculationType: 'PERCENT' | 'FIXED';
       percent: number | null;
       fixedAmount: number | null;
+      exchangeRate?: number | null;
       reason: string;
     },
   ): Promise<unknown> {
     const row = await this.prisma.saleCommission.findFirst({
       where: { id: commissionId, applicationId },
       include: {
-        closing: { select: { finalPrice: true } },
+        closing: {
+          select: {
+            finalPrice: true,
+            property: { select: { saleCurrency: true } },
+          },
+        },
         saleProcess: {
           select: {
             id: true,
             status: true,
-            property: { select: { salePrice: true } },
+            property: { select: { salePrice: true, saleCurrency: true } },
           },
         },
         deductibles: true,
@@ -609,7 +645,21 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
 
     let amount: number;
     let percentApplied: number | null = null;
+    let exchangeRate: number | null = null;
     if (data.calculationType === 'PERCENT') {
+      // La moneda de la comisión no cambia al editar; si difiere de la venta, va con tipo de cambio
+      const saleCurrency =
+        row.closing?.property.saleCurrency ??
+        row.saleProcess?.property?.saleCurrency ??
+        row.currency;
+      if (row.currency !== saleCurrency) {
+        exchangeRate = data.exchangeRate ?? row.exchangeRate;
+        if (exchangeRate == null || !(exchangeRate > 0)) {
+          throw new BadRequestException(
+            `Indique el tipo de cambio: cuántos ${row.currency} vale 1 ${saleCurrency}.`,
+          );
+        }
+      }
       // Base: precio final si ya hay cierre; si no, el precio publicado del inmueble
       const basePrice =
         row.closing?.finalPrice ??
@@ -622,7 +672,11 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
         );
       }
       percentApplied = data.percent;
-      amount = roundMoney(basePrice * ((data.percent ?? 0) / 100));
+      amount = percentCommissionAmount(
+        basePrice,
+        data.percent ?? 0,
+        exchangeRate,
+      );
     } else {
       amount = roundMoney(data.fixedAmount ?? 0);
     }
@@ -656,6 +710,7 @@ export class VentasFinanzasPrismaRepository implements VentasFinanzasRepository 
           calculationType: data.calculationType,
           amount,
           percentApplied,
+          exchangeRate,
         },
       });
       const partCount = await tx.saleCommissionPaymentPart.count({

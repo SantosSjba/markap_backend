@@ -1,6 +1,7 @@
 import { AuditModule } from '../shared/infrastructure/audit/audit.module';
 import { Module } from '@nestjs/common';
 import { ArquitecturaModule } from '../modules/arquitectura/arquitectura.module';
+import { CompanyAccountsModule } from '../modules/company-accounts/company-accounts.module';
 import { ContabilidadModule } from '../modules/contabilidad/contabilidad.module';
 import { CrmModule } from '../modules/crm/crm.module';
 import { IdentityModule } from '../modules/identity/identity.module';
@@ -30,6 +31,7 @@ import { ApplicationAccessGuard } from '../shared/presentation/guards/applicatio
     ArquitecturaModule,
     ProduccionModule,
     ContabilidadModule,
+    CompanyAccountsModule,
   ],
 })
 export class ApiModule {}

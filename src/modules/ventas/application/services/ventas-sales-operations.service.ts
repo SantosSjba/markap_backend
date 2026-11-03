@@ -45,6 +45,7 @@ import {
   roundMoney,
   type SaleCommissionDeductibleInput,
   type SaleCommissionPaymentPartInput,
+  percentCommissionAmount,
 } from '../../../../shared/utils/sale-commission.util';
 import { mapSaleProcessDetail } from '../mappers/ventas-sale-process.mapper';
 import { assertActiveSaleCurrency } from '../validators/sale-currency.validator';
@@ -76,6 +77,15 @@ function parseValidDateOrThrow(value: string, fieldLabel: string): Date {
     throw new BadRequestException(`${fieldLabel} inválida.`);
   }
   return d;
+}
+
+/** Tipo de cambio positivo (acepta coma decimal); null si no es válido */
+function parseExchangeRate(
+  value: number | string | null | undefined,
+): number | null {
+  if (value == null || value === '') return null;
+  const n = Number(String(value).replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 @Injectable()
@@ -184,6 +194,7 @@ export class VentasSalesOperationsService {
         percent?: number | null;
         fixedAmount?: number | null;
         currency?: string | null;
+        exchangeRate?: number | string | null;
         paymentParts?: SaleCommissionPaymentPartInput[];
         deductibles?: SaleCommissionDeductibleInput[];
       }[];
@@ -293,6 +304,7 @@ export class VentasSalesOperationsService {
       amount: number;
       currency: string;
       percentApplied: number | null;
+      exchangeRate: number | null;
       paymentParts: {
         partNumber: number;
         label: string | null;
@@ -326,11 +338,19 @@ export class VentasSalesOperationsService {
         row.calculationType === 'FIXED' ? 'FIXED' : 'PERCENT';
       let amount = 0;
       let percentApplied: number | null = null;
-      // En % la comisión sale del precio, así que va en su moneda; el monto fijo puede ir en otra
-      const currency =
-        calculationType === 'FIXED' && row.currency
-          ? await assertActiveSaleCurrency(this.references, row.currency)
-          : property.saleCurrency;
+      // Por defecto, la moneda del inmueble; puede pagarse en otra (en % con tipo de cambio)
+      const currency = row.currency
+        ? await assertActiveSaleCurrency(this.references, row.currency)
+        : property.saleCurrency;
+      let exchangeRate: number | null = null;
+      if (calculationType === 'PERCENT' && currency !== property.saleCurrency) {
+        exchangeRate = parseExchangeRate(row.exchangeRate);
+        if (exchangeRate == null) {
+          throw new BadRequestException(
+            `Indique el tipo de cambio: cuántos ${currency} vale 1 ${property.saleCurrency}.`,
+          );
+        }
+      }
 
       if (calculationType === 'FIXED') {
         if (row.fixedAmount == null || row.fixedAmount < 0) {
@@ -347,7 +367,11 @@ export class VentasSalesOperationsService {
         }
         percentApplied = row.percent;
         if (salePrice != null && salePrice > 0) {
-          amount = Math.round(salePrice * (row.percent / 100) * 100) / 100;
+          amount = percentCommissionAmount(
+            salePrice,
+            row.percent,
+            exchangeRate,
+          );
         }
       }
 
@@ -382,6 +406,7 @@ export class VentasSalesOperationsService {
         amount,
         currency,
         percentApplied,
+        exchangeRate,
         paymentParts,
         deductibles,
       });

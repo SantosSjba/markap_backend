@@ -22,6 +22,7 @@ import { VentasFinanzasOperationsService } from '../../application/services/vent
 import {
   CreateBuyerPaymentDto,
   CreateDocumentationCostDto,
+  MarkCommissionPaidDto,
   MarkPaidDto,
   UpdateCommissionDto,
   UpsertAgentCommissionProfileDto,
@@ -142,7 +143,7 @@ export class VentasFinanzasController {
   async markCommissionPaid(
     @Param('id') id: string,
     @Query('applicationSlug') applicationSlug: string | undefined,
-    @Body() body?: MarkPaidDto,
+    @Body() body: MarkCommissionPaidDto,
   ) {
     return this.finanzas.markCommissionPaid(id, applicationSlug, body);
   }
@@ -169,7 +170,7 @@ export class VentasFinanzasController {
   async markCommissionPaymentPartPaid(
     @Param('partId') partId: string,
     @Query('applicationSlug') applicationSlug: string | undefined,
-    @Body() body?: MarkPaidDto,
+    @Body() body: MarkCommissionPaidDto,
   ) {
     return this.finanzas.markCommissionPaymentPartPaid(
       partId,

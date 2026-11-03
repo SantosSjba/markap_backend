@@ -1,3 +1,10 @@
+/** Pago de comisión a un asesor (o de una de sus cuotas) */
+export interface CommissionPayoutInput {
+  paidAt?: Date;
+  /** Cuenta de la empresa desde la que se pagó */
+  accountId: string;
+}
+
 export const VENTAS_BUYER_PAYMENT_KINDS = [
   'DOWN_PAYMENT',
   'INSTALLMENT',
@@ -103,16 +110,17 @@ export interface VentasFinanzasRepository {
 
   getCommissionStats(applicationSlug: string): Promise<CommissionStats>;
 
+  /** Pago al asesor: la cuenta es desde donde salió el dinero */
   markCommissionPaid(
     id: string,
     applicationId: string,
-    paidAt?: Date,
+    payment: CommissionPayoutInput,
   ): Promise<unknown>;
 
   markCommissionPaymentPartPaid(
     partId: string,
     applicationId: string,
-    paidAt?: Date,
+    payment: CommissionPayoutInput,
   ): Promise<unknown>;
 
   recalculateCommissionFromProfile(
@@ -128,6 +136,8 @@ export interface VentasFinanzasRepository {
       calculationType: 'PERCENT' | 'FIXED';
       percent: number | null;
       fixedAmount: number | null;
+      /** Solo en % con moneda distinta a la de la venta; sin indicar se conserva */
+      exchangeRate?: number | null;
       reason: string;
     },
   ): Promise<unknown>;

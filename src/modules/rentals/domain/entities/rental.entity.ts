@@ -32,6 +32,8 @@ export class Rental {
     public readonly commissionStatus: RentalCommissionStatus,
     public readonly commissionDueDate: Date | null,
     public readonly commissionPaidDate: Date | null,
+    /** Cuenta de la empresa donde ingresó la comisión */
+    public readonly commissionAccountId: string | null = null,
   ) {}
 }
 
@@ -95,6 +97,7 @@ export class RentalDetail extends Rental {
       rental.commissionStatus,
       rental.commissionDueDate,
       rental.commissionPaidDate,
+      rental.commissionAccountId,
     );
   }
 }

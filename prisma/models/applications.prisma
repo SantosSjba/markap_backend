@@ -29,6 +29,8 @@ model Application {
   saleSeparations                       SaleSeparation[]
   saleClosings                          SaleClosing[]
   saleCommissions                       SaleCommission[]
+  saleCompanyCommissions                SaleCompanyCommission[]
+  companyAccounts                       CompanyAccount[]
   saleDocumentationCosts                SaleDocumentationCost[]
   saleComplianceChecklists              SaleComplianceChecklist[]
   ventasAgentCommissionProfiles         VentasAgentCommissionProfile[]

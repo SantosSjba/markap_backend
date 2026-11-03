@@ -1,3 +1,4 @@
+import type { CompanyAccountSummary } from '../../../company-accounts/domain/company-account.catalog';
 export const VENTAS_REPORTS_GRANULARITY = ['day', 'week', 'month'] as const;
 export type VentasReportsGranularity =
   (typeof VENTAS_REPORTS_GRANULARITY)[number];
@@ -47,4 +48,19 @@ export class FinancialFlowReport {
     public readonly commissionsPendingAmount: number,
     public readonly estimatedNetAfterCosts: number,
   ) {}
+}
+
+/** Pago a un asesor (cuota o comisión completa) registrado en el periodo */
+export interface AgentCommissionPayoutRow {
+  id: string;
+  commissionId: string;
+  paidAt: string;
+  amount: number;
+  currency: string;
+  agent: { id: string; fullName: string };
+  /** «Cuota 1», «Pago único»… */
+  label: string;
+  propertyCode: string | null;
+  saleCode: string | null;
+  account: CompanyAccountSummary | null;
 }

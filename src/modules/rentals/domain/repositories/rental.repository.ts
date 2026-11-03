@@ -36,6 +36,8 @@ export interface ListRentalsFilters {
   limit: number;
   search?: string;
   status?: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+  /** Historial de contratos de un inmueble */
+  propertyId?: string;
 }
 
 export interface ListRentalsResult {

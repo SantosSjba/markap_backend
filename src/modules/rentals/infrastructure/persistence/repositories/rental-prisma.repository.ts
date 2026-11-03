@@ -35,6 +35,7 @@ import type {
   UpdateRentalData,
 } from '../../../domain/repositories/rental.repository';
 import { RentalPrismaMapper } from '../mappers/rental-prisma.mapper';
+import { assertUsableCompanyAccount } from '../../../../company-accounts/infrastructure/persistence/assert-usable-company-account';
 
 const rentalTenantsInclude = {
   tenants: {
@@ -102,6 +103,7 @@ export class RentalPrismaRepository implements RentalRepository {
         commissionStatus: 'PENDING',
         commissionDueDate: null,
         commissionPaidDate: null,
+        commissionAccountId: null,
       },
       data.commission,
     );
@@ -121,6 +123,12 @@ export class RentalPrismaRepository implements RentalRepository {
           'La propiedad no pertenece a la aplicación o no está disponible',
         );
       assertSameCurrencyAsProperty(data.currency, property.rentCurrency);
+      await assertUsableCompanyAccount(
+        tx,
+        data.applicationId,
+        commission.commissionAccountId,
+        { currency: data.currency },
+      );
       const tenantCount = await tx.client.count({
         where: {
           id: { in: data.tenantIds },
@@ -219,6 +227,9 @@ export class RentalPrismaRepository implements RentalRepository {
     if (filters.status) {
       where.status = filters.status;
     }
+    if (filters.propertyId) {
+      where.propertyId = filters.propertyId;
+    }
     if (filters.search?.trim()) {
       const q = filters.search.trim();
       where.OR = [
@@ -301,7 +312,10 @@ export class RentalPrismaRepository implements RentalRepository {
       this.prisma.rental.count({
         where: {
           ...baseWhere,
-          OR: [{ endDate: { lt: today } }, { status: 'EXPIRED' }],
+          OR: [
+            { endDate: { lt: today } },
+            { status: { in: ['EXPIRED', 'CANCELLED'] } },
+          ],
         },
       }),
     ]);
@@ -522,9 +536,19 @@ export class RentalPrismaRepository implements RentalRepository {
                 current.commissionStatus === 'PAID' ? 'PAID' : 'PENDING',
               commissionDueDate: current.commissionDueDate,
               commissionPaidDate: current.commissionPaidDate,
+              commissionAccountId: current.commissionAccountId,
             },
             data.commission,
           ),
+        );
+        await assertUsableCompanyAccount(
+          tx,
+          current.applicationId,
+          patch.commissionAccountId,
+          {
+            currency: data.currency ?? current.currency,
+            currentAccountId: current.commissionAccountId,
+          },
         );
       }
       if (data.tenantIds?.length) {
@@ -588,9 +612,19 @@ export class RentalPrismaRepository implements RentalRepository {
 
   async cancel(id: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
+      // Cancelar no elimina: el contrato queda en el historial y una comisión ya cobrada sigue contando
       const rental = await tx.rental.update({
         where: { id },
-        data: { status: 'CANCELLED', deletedAt: new Date() },
+        data: { status: 'CANCELLED' },
+      });
+      // Las cuotas sin ningún abono dejan de cobrarse
+      await tx.payment.updateMany({
+        where: {
+          rentalId: id,
+          status: { in: ['PENDING', 'OVERDUE'] },
+          paidAmount: null,
+        },
+        data: { status: 'CANCELLED' },
       });
       await this.syncPropertyStatus(tx, rental.propertyId);
     });

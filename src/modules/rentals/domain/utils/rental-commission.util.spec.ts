@@ -10,33 +10,62 @@ const pending: RentalCommissionState = {
   commissionStatus: 'PENDING',
   commissionDueDate: day('2026-11-15'),
   commissionPaidDate: null,
+  commissionAccountId: null,
 };
 
 describe('resolveRentalCommissionState', () => {
-  it('marca como pagada con la fecha real y conserva la fecha estimada', () => {
+  it('marca como pagada con la fecha real y la cuenta, y conserva la fecha estimada', () => {
     expect(
       resolveRentalCommissionState(pending, {
         commissionStatus: 'PAID',
         commissionPaidDate: day('2026-12-02'),
+        commissionAccountId: 'acc-bcp',
       }),
     ).toEqual({
       commissionStatus: 'PAID',
       commissionDueDate: day('2026-11-15'),
       commissionPaidDate: day('2026-12-02'),
+      commissionAccountId: 'acc-bcp',
     });
   });
 
   it('exige la fecha de cobro al marcar como pagada', () => {
     expect(() =>
-      resolveRentalCommissionState(pending, { commissionStatus: 'PAID' }),
+      resolveRentalCommissionState(pending, {
+        commissionStatus: 'PAID',
+        commissionAccountId: 'acc-bcp',
+      }),
     ).toThrow(RangeError);
   });
 
-  it('volver a pendiente borra la fecha de cobro', () => {
+  it('exige la cuenta de la empresa al marcar como pagada', () => {
+    expect(() =>
+      resolveRentalCommissionState(pending, {
+        commissionStatus: 'PAID',
+        commissionPaidDate: day('2026-12-02'),
+      }),
+    ).toThrow('Selecciona la cuenta');
+  });
+
+  it('una comisión pagada antes de existir las cuentas se corrige sin exigirla', () => {
+    const legacyPaid: RentalCommissionState = {
+      ...pending,
+      commissionStatus: 'PAID',
+      commissionPaidDate: day('2026-12-02'),
+    };
+    expect(
+      resolveRentalCommissionState(legacyPaid, {
+        commissionPaidDate: day('2026-12-03'),
+      }).commissionAccountId,
+    ).toBeNull();
+  });
+
+  it('volver a pendiente borra la fecha y la cuenta de cobro', () => {
     const paid: RentalCommissionState = {
       ...pending,
       commissionStatus: 'PAID',
       commissionPaidDate: day('2026-12-02'),
+      commissionAccountId: 'acc-bcp',
     };
     expect(
       resolveRentalCommissionState(paid, { commissionStatus: 'PENDING' }),

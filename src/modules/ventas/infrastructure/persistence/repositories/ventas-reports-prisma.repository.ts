@@ -10,7 +10,16 @@ import {
   FinancialFlowReport,
   SalesByPeriodRow,
 } from '../../../domain/entities/ventas-reports.entity';
-import type { VentasReportsRepository } from '../../../domain/repositories/ventas-reports.repository';
+import type {
+  AgentCommissionPayoutRow,
+  VentasReportsRepository,
+} from '../../../domain/repositories/ventas-reports.repository';
+import { formatDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
+import { computeNetPayable } from '../../../../../shared/utils/sale-commission.util';
+import {
+  COMPANY_ACCOUNT_SUMMARY_SELECT,
+  toCompanyAccountSummary,
+} from '../../../../company-accounts/domain/company-account.catalog';
 import { periodLabel } from '../mappers/ventas-reports-prisma.mapper';
 import type { VentasSummaryGranularity } from '../../../domain/entities/ventas-reports-summary.types';
 import {
@@ -20,9 +29,89 @@ import {
   buildSalesSummary,
 } from './ventas-reports-summary.prisma';
 
+const payoutCommissionSelect = {
+  id: true,
+  currency: true,
+  agent: { select: { id: true, fullName: true } },
+  closing: { select: { property: { select: { code: true } } } },
+  saleProcess: { select: { code: true, property: { select: { code: true } } } },
+} as const;
+
 @Injectable()
 export class VentasReportsPrismaRepository implements VentasReportsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  async getAgentCommissionPayouts(
+    range: VentasReportsDateRange,
+  ): Promise<AgentCommissionPayoutRow[]> {
+    const paidAt = { gte: range.startDate, lte: range.endDate };
+    const [parts, singles] = await Promise.all([
+      this.prisma.saleCommissionPaymentPart.findMany({
+        where: {
+          status: 'PAID',
+          paidAt,
+          saleCommission: { applicationId: range.applicationId },
+        },
+        include: {
+          paidFromAccount: { select: COMPANY_ACCOUNT_SUMMARY_SELECT },
+          saleCommission: { select: payoutCommissionSelect },
+        },
+      }),
+      // Comisiones sin cuotas: el pago es la comisión neta de deducibles
+      this.prisma.saleCommission.findMany({
+        where: {
+          applicationId: range.applicationId,
+          status: 'PAID',
+          paidAt,
+          paymentParts: { none: {} },
+        },
+        select: {
+          ...payoutCommissionSelect,
+          amount: true,
+          paidAt: true,
+          deductibles: { select: { amount: true } },
+          paidFromAccount: { select: COMPANY_ACCOUNT_SUMMARY_SELECT },
+        },
+      }),
+    ]);
+    type Commission = {
+      id: string;
+      currency: string;
+      agent: { id: string; fullName: string };
+      closing: { property: { code: string } } | null;
+      saleProcess: { code: string; property: { code: string } } | null;
+    };
+    const base = (c: Commission) => ({
+      commissionId: c.id,
+      currency: c.currency,
+      agent: c.agent,
+      propertyCode:
+        c.closing?.property.code ?? c.saleProcess?.property.code ?? null,
+      saleCode: c.saleProcess?.code ?? null,
+    });
+    const rows: AgentCommissionPayoutRow[] = [
+      ...parts.map((p) => ({
+        id: p.id,
+        paidAt: formatDateOnly(p.paidAt!),
+        amount: Number(p.amount),
+        label: p.label?.trim() || `Cuota ${p.partNumber}`,
+        account: toCompanyAccountSummary(p.paidFromAccount),
+        ...base(p.saleCommission),
+      })),
+      ...singles.map((c) => ({
+        id: c.id,
+        paidAt: formatDateOnly(c.paidAt!),
+        amount: computeNetPayable(
+          Number(c.amount),
+          c.deductibles.map((d) => ({ amount: Number(d.amount) })),
+        ),
+        label: 'Pago único',
+        account: toCompanyAccountSummary(c.paidFromAccount),
+        ...base(c),
+      })),
+    ];
+    return rows.sort((a, b) => b.paidAt.localeCompare(a.paidAt));
+  }
 
   async getSalesByPeriod(
     range: VentasReportsDateRange,

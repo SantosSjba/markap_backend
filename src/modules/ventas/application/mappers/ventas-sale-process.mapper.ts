@@ -101,6 +101,7 @@ function mapCommissionRow(c: Record<string, unknown>) {
     currency: (c.currency as string | undefined) ?? 'PEN',
     calculationType: c.calculationType as string,
     percentApplied: c.percentApplied != null ? Number(c.percentApplied) : null,
+    exchangeRate: c.exchangeRate != null ? Number(c.exchangeRate) : null,
     status: c.status,
     paidAt: c.paidAt,
     saleClosingId: c.saleClosingId ?? null,

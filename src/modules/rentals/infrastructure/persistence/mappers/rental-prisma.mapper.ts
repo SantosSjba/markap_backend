@@ -71,6 +71,7 @@ export class RentalPrismaMapper {
     commissionStatus: string;
     commissionDueDate: Date | null;
     commissionPaidDate: Date | null;
+    commissionAccountId?: string | null;
   }): Rental {
     const n = (
       v: number | { toNumber?: () => number } | null | undefined,
@@ -96,6 +97,7 @@ export class RentalPrismaMapper {
       r.commissionStatus === 'PAID' ? 'PAID' : 'PENDING',
       r.commissionDueDate,
       r.commissionPaidDate,
+      r.commissionAccountId ?? null,
     );
   }
 }

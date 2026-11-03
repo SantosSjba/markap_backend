@@ -1,5 +1,6 @@
 export { VENTAS_REPORTS_GRANULARITY } from '../entities/ventas-reports.entity';
 export type {
+  AgentCommissionPayoutRow,
   AgentPerformanceRow,
   ConversionReport,
   FinancialFlowReport,
@@ -9,6 +10,7 @@ export type {
 } from '../entities/ventas-reports.entity';
 
 import type {
+  AgentCommissionPayoutRow,
   AgentPerformanceRow,
   ConversionReport,
   FinancialFlowReport,
@@ -40,6 +42,11 @@ export interface VentasReportsRepository {
   getConversion(range: VentasReportsDateRange): Promise<ConversionReport>;
 
   getFinancialFlow(range: VentasReportsDateRange): Promise<FinancialFlowReport>;
+
+  /** Pagos a asesores con fecha de pago en el periodo, con la cuenta de salida */
+  getAgentCommissionPayouts(
+    range: VentasReportsDateRange,
+  ): Promise<AgentCommissionPayoutRow[]>;
 
   /** Resúmenes por moneda para la pantalla de Reportes */
   getSalesSummary(

@@ -104,6 +104,22 @@ export class VentasReportsController {
     );
   }
 
+  @Get('commissions')
+  @ApiOperation({
+    summary:
+      'Comisiones del periodo: cobradas y por cobrar por la inmobiliaria y pagadas a asesores, por cuenta',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'startDate', required: false, description: 'YYYY-MM-DD' })
+  @ApiQuery({ name: 'endDate', required: false, description: 'YYYY-MM-DD' })
+  async commissions(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('startDate') startDate?: string,
+    @Query('endDate') endDate?: string,
+  ) {
+    return this.ventasReports.commissions(applicationSlug, startDate, endDate);
+  }
+
   @Get('summary/:kind')
   @ApiOperation({
     summary:
