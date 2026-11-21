@@ -48,7 +48,8 @@ export interface ProjectSettlementResult {
 const PEN = 'PEN';
 
 /** Monto en la moneda del presupuesto, o null si no hay tipo de cambio aplicable */
-function convert(
+/** Convierte un monto a otra moneda vía soles; null si falta el tipo de cambio o no pasa por PEN. */
+export function convert(
   amount: number,
   from: string,
   to: string,

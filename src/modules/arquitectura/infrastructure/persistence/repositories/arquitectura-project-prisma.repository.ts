@@ -1,3 +1,4 @@
+import { convert } from '../../../domain/budget/project-settlement.calculator';
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
@@ -15,6 +16,7 @@ import type {
   UpdateArquitecturaProjectData,
 } from '../../../domain/repositories/arquitectura-project.repository';
 
+import { getArquitecturaActiveBudgetTotals } from '../helpers/arquitectura-budget-total.helper';
 import { formatDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
 import { ARQUITECTURA_PROJECT_ACTIVE_STATUS_CODES } from '../../../domain/constants/arquitectura-project-stages.constants';
 
@@ -50,15 +52,32 @@ function mapDistrict(d: DistrictRow): ArquitecturaProjectDistrictRef | null {
 }
 
 /** Cobrado en la moneda del proyecto (los cobros en otra moneda se ven en la liquidación) */
+/**
+ * Cobrado (estado PAID) expresado en `currency`. Los cobros en otra moneda se convierten con
+ * su tipo de cambio o, si no tiene, con el del proyecto; sin tipo de cambio no se suman.
+ */
 function sumPaid(
-  payments: { amount: unknown; status: string; currency: string | null }[],
+  payments: {
+    amount: unknown;
+    status: string;
+    currency: string | null;
+    exchangeRate?: unknown;
+  }[],
   currency: string,
+  fallbackRate: unknown = null,
 ): number {
   return payments
-    .filter(
-      (p) => p.status === 'PAID' && (!p.currency || p.currency === currency),
-    )
-    .reduce((acc, p) => acc + (num(p.amount) ?? 0), 0);
+    .filter((p) => p.status === 'PAID')
+    .reduce((acc, p) => {
+      const amount = num(p.amount) ?? 0;
+      const converted = convert(
+        amount,
+        p.currency || currency,
+        currency,
+        num(p.exchangeRate) ?? num(fallbackRate),
+      );
+      return acc + (converted ?? 0);
+    }, 0);
 }
 
 function num(v: unknown): number | null {
@@ -131,7 +150,14 @@ export class ArquitecturaProjectPrismaRepository implements ArquitecturaProjectR
             select: { id: true, fullName: true, documentNumber: true },
           },
           district: DISTRICT_INCLUDE,
-          payments: { select: { amount: true, status: true, currency: true } },
+          payments: {
+            select: {
+              amount: true,
+              status: true,
+              currency: true,
+              exchangeRate: true,
+            },
+          },
         },
         orderBy: { updatedAt: 'desc' },
         skip: (filters.page - 1) * filters.limit,
@@ -139,6 +165,11 @@ export class ArquitecturaProjectPrismaRepository implements ArquitecturaProjectR
       }),
       this.prisma.arquitecturaProject.count({ where }),
     ]);
+
+    const budgets = await getArquitecturaActiveBudgetTotals(
+      this.prisma,
+      rows.map((r) => r.id),
+    );
 
     return {
       data: rows.map((r) => ({
@@ -151,7 +182,14 @@ export class ArquitecturaProjectPrismaRepository implements ArquitecturaProjectR
         interventionLevel: r.interventionLevel ?? null,
         currency: r.currency ?? 'PEN',
         estimatedBudget: num(r.estimatedBudget),
-        paidTotal: sumPaid(r.payments, r.currency ?? 'PEN'),
+        budgetTotal: budgets.get(r.id)?.total ?? null,
+        budgetCurrency: budgets.get(r.id)?.currency ?? null,
+        budgetVersion: budgets.get(r.id)?.version ?? null,
+        paidTotal: sumPaid(
+          r.payments,
+          budgets.get(r.id)?.currency ?? r.currency ?? 'PEN',
+          r.exchangeRate,
+        ),
         startDate: r.startDate ? formatDateOnly(r.startDate) : null,
         estimatedEndDate: r.estimatedEndDate
           ? formatDateOnly(r.estimatedEndDate)
@@ -458,16 +496,23 @@ export class ArquitecturaProjectPrismaRepository implements ArquitecturaProjectR
     const rows = await this.prisma.arquitecturaProject.findMany({
       where: { application: { slug: applicationSlug }, deletedAt: null },
       select: {
+        id: true,
         status: true,
         currency: true,
         estimatedBudget: true,
         createdAt: true,
       },
     });
+    const budgets = await getArquitecturaActiveBudgetTotals(
+      this.prisma,
+      rows.map((r) => r.id),
+    );
     return rows.map((r) => ({
       status: r.status,
       currency: r.currency ?? 'PEN',
       estimatedBudget: num(r.estimatedBudget),
+      budgetTotal: budgets.get(r.id)?.total ?? null,
+      budgetCurrency: budgets.get(r.id)?.currency ?? null,
       createdAt: r.createdAt,
     }));
   }
@@ -500,7 +545,11 @@ export class ArquitecturaProjectPrismaRepository implements ArquitecturaProjectR
       interventionLevel: row.interventionLevel ?? null,
       currency: row.currency ?? 'PEN',
       estimatedBudget: num(row.estimatedBudget),
-      paidTotal: sumPaid(row.payments ?? [], row.currency ?? 'PEN'),
+      paidTotal: sumPaid(
+        row.payments ?? [],
+        row.currency ?? 'PEN',
+        row.exchangeRate,
+      ),
       startDate: row.startDate ? formatDateOnly(row.startDate) : null,
       estimatedEndDate: row.estimatedEndDate
         ? formatDateOnly(row.estimatedEndDate)

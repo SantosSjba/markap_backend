@@ -42,6 +42,10 @@ export interface ArquitecturaProjectListItem {
   interventionLevel: string | null;
   currency: string;
   estimatedBudget: number | null;
+  /** Total del presupuesto activo (hoja), o null si no hay presupuesto con partidas */
+  budgetTotal: number | null;
+  budgetCurrency: string | null;
+  budgetVersion: number | null;
   /** Suma de los cobros al cliente en estado pagado */
   paidTotal: number;
   startDate: string | null;
@@ -111,7 +115,10 @@ export interface ArquitecturaProjectMilestoneDto {
   completedAt: string | null;
 }
 
-export interface ArquitecturaProjectDetail extends ArquitecturaProjectListItem {
+export interface ArquitecturaProjectDetail extends Omit<
+  ArquitecturaProjectListItem,
+  'budgetTotal' | 'budgetCurrency' | 'budgetVersion'
+> {
   legacyCode: string | null;
   addressLine: string | null;
   city: string | null;
@@ -236,6 +243,9 @@ export interface ArquitecturaProjectStatsRow {
   status: string;
   currency: string;
   estimatedBudget: number | null;
+  /** Total del presupuesto activo, null si no hay */
+  budgetTotal: number | null;
+  budgetCurrency: string | null;
   createdAt: Date;
 }
 

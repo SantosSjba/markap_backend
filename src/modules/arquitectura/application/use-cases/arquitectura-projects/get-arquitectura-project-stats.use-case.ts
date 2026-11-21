@@ -18,7 +18,7 @@ const ACTIVE = new Set<string>(ARQUITECTURA_PROJECT_ACTIVE_STATUS_CODES);
 
 /**
  * Indicadores del listado de proyectos: conteo por etapa, nuevos del mes y cartera activa
- * (presupuesto estimado de proyectos no finalizados ni cancelados) por moneda, sin mezclarlas.
+ * (presupuesto activo, o estimado si no hay hoja, de proyectos no finalizados ni cancelados) por moneda, sin mezclarlas.
  */
 @Injectable()
 export class GetArquitecturaProjectStatsUseCase {
@@ -50,11 +50,16 @@ export class GetArquitecturaProjectStatsUseCase {
       if (todayDateOnlyLima(r.createdAt).slice(0, 7) === currentMonth) {
         createdThisMonth++;
       }
-      if (ACTIVE.has(r.status) && r.estimatedBudget != null) {
-        budgets.set(
-          r.currency,
-          (budgets.get(r.currency) ?? 0) + r.estimatedBudget,
-        );
+      if (ACTIVE.has(r.status)) {
+        // Presupuesto activo (hoja) si existe; si no, el estimado del proyecto.
+        const hasBudget = r.budgetTotal != null;
+        const amount = hasBudget ? r.budgetTotal : r.estimatedBudget;
+        const currency = hasBudget
+          ? (r.budgetCurrency ?? r.currency)
+          : r.currency;
+        if (amount != null) {
+          budgets.set(currency, (budgets.get(currency) ?? 0) + amount);
+        }
       }
     }
 

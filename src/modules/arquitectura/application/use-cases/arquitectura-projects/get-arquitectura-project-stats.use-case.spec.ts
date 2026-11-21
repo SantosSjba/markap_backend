@@ -22,6 +22,8 @@ describe('GetArquitecturaProjectStatsUseCase', () => {
     status,
     currency,
     estimatedBudget,
+    budgetTotal: null,
+    budgetCurrency: null,
     createdAt: new Date(createdAt),
   });
 
@@ -64,6 +66,35 @@ describe('GetArquitecturaProjectStatsUseCase', () => {
     expect(stats.activeBudgetByCurrency).toEqual([
       { currency: 'USD', amount: 250 },
       { currency: 'PEN', amount: 50 },
+    ]);
+  });
+
+  it('prefiere el total del presupuesto activo sobre el estimado y usa el estimado si no hay presupuesto', async () => {
+    const stats = await useCaseWith(
+      [
+        {
+          ...row('IN_PROGRESS', 'PEN', 500),
+          budgetTotal: 1200,
+          budgetCurrency: 'PEN',
+        },
+        { ...row('DESIGN', 'PEN', 300) },
+        {
+          ...row('QUOTE', 'PEN', null),
+          budgetTotal: 100,
+          budgetCurrency: 'USD',
+        },
+        {
+          ...row('FINISHED', 'PEN', 1),
+          budgetTotal: 9999,
+          budgetCurrency: 'PEN',
+        },
+      ],
+      now,
+    ).execute('arquitectura');
+
+    expect(stats.activeBudgetByCurrency).toEqual([
+      { currency: 'PEN', amount: 1500 },
+      { currency: 'USD', amount: 100 },
     ]);
   });
 });
