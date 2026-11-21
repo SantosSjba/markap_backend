@@ -5,16 +5,24 @@ import {
   primitiveText,
 } from '../../../../../shared/presentation/validation/input-schemas';
 
-import {
-  ARQUITECTURA_PROJECT_STATUS_CODES,
-  ARQUITECTURA_PROJECT_TYPES,
-} from '../../../domain/constants/arquitectura-project-stages.constants';
+import { ARQUITECTURA_PROJECT_TYPE_CODES } from '../../../domain/constants/arquitectura-project-types.constants';
+import { ARQUITECTURA_PROJECT_STATUS_CODES } from '../../../domain/constants/arquitectura-project-stages.constants';
+
+const PROJECT_TYPES = ARQUITECTURA_PROJECT_TYPE_CODES;
 
 const PROJECT_STATUSES = [...ARQUITECTURA_PROJECT_STATUS_CODES] as const;
 
 export class UpdateArquitecturaProjectDto {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
+    code: z
+      .preprocess(
+        primitiveText,
+        z
+          .string({ error: 'El campo «código» debe ser un texto.' })
+          .max(80, { error: 'El campo «código» es demasiado largo.' }),
+      )
+      .optional(),
     name: z
       .preprocess(
         primitiveText,
@@ -28,7 +36,7 @@ export class UpdateArquitecturaProjectDto {
       .uuid({ error: 'El campo «cliente» no es válido.' })
       .nullish(),
     projectType: z
-      .enum([...ARQUITECTURA_PROJECT_TYPES], {
+      .enum([...PROJECT_TYPES], {
         error: 'El campo «projectType» no es una opción permitida.',
       })
       .nullish(),
@@ -56,7 +64,7 @@ export class UpdateArquitecturaProjectDto {
     currency: z
       .preprocess(
         primitiveText,
-        z.enum(['PEN', 'USD'], {
+        z.enum(['PEN', 'USD', 'EUR'], {
           error: 'El campo «moneda» no es una opción permitida.',
         }),
       )
@@ -74,6 +82,23 @@ export class UpdateArquitecturaProjectDto {
       .min(0, {
         error: 'El campo «defaultIgvPct» es menor que el mínimo permitido.',
       })
+      .nullish(),
+    defaultOverheadPct: z
+      .number({
+        error: 'El campo «gastos generales %» debe ser un número válido.',
+      })
+      .min(0, {
+        error:
+          'El campo «gastos generales %» es menor que el mínimo permitido.',
+      })
+      .nullish(),
+    exchangeRate: z
+      .number({ error: 'El campo «tipo de cambio» debe ser un número válido.' })
+      .positive({ error: 'El campo «tipo de cambio» debe ser mayor que cero.' })
+      .nullish(),
+    districtId: z
+      .string({ error: 'El campo «distrito» no es válido.' })
+      .max(40, { error: 'El campo «distrito» no es válido.' })
       .nullish(),
     areaSqm: z
       .number({ error: 'El campo «área (m²)» debe ser un número válido.' })
@@ -141,14 +166,19 @@ export class UpdateArquitecturaProjectDto {
       .nullish(),
   });
 
+  @ApiPropertyOptional({
+    description: 'Código regenerado (se agrega sufijo si existe)',
+  })
+  code?: string;
+
   @ApiPropertyOptional()
   name?: string;
 
   @ApiPropertyOptional()
   clientId?: string;
 
-  @ApiPropertyOptional({ enum: ARQUITECTURA_PROJECT_TYPES })
-  projectType?: (typeof ARQUITECTURA_PROJECT_TYPES)[number];
+  @ApiPropertyOptional({ enum: PROJECT_TYPES })
+  projectType?: (typeof PROJECT_TYPES)[number];
 
   @ApiPropertyOptional({ enum: PROJECT_STATUSES })
   status?: (typeof PROJECT_STATUSES)[number];
@@ -165,7 +195,7 @@ export class UpdateArquitecturaProjectDto {
   @ApiPropertyOptional({ example: '30 DÍAS HÁBILES' })
   executionTimeNote?: string | null;
 
-  @ApiPropertyOptional({ enum: ['PEN', 'USD'] })
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
   currency?: string;
 
   @ApiPropertyOptional()
@@ -173,6 +203,21 @@ export class UpdateArquitecturaProjectDto {
 
   @ApiPropertyOptional()
   defaultIgvPct?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Gastos generales por defecto %',
+    example: 1,
+  })
+  defaultOverheadPct?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Tipo de cambio de referencia a soles',
+    example: 3.5,
+  })
+  exchangeRate?: number | null;
+
+  @ApiPropertyOptional({ description: 'Distrito del ubigeo' })
+  districtId?: string | null;
 
   @ApiPropertyOptional()
   areaSqm?: number | null;

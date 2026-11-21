@@ -43,6 +43,4 @@ export interface ArquitecturaConfigRepository {
   ): Promise<ArquitecturaNumberingSeries>;
 
   ensureDefaults(applicationId: string): Promise<void>;
-
-  allocateNextCode(applicationId: string, seriesKey: string): Promise<string>;
 }

@@ -56,7 +56,7 @@ export class ArquitecturaConfigController {
   @Patch('numbering/arquitectura-project')
   @ApiOperation({
     summary:
-      'Ajustar prefijo y/o último correlativo de códigos de proyecto (ARQ-PRY-####)',
+      'Ajustar prefijo y/o último correlativo de códigos de proyecto (INT-PRY-####)',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   async patchNumbering(

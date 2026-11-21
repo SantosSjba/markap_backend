@@ -1,69 +1,73 @@
-/** Rango de fechas para reportes arquitectura (YYYY-MM-DD). */
 export type ArquitecturaReportsDateRange = {
   startDate: string;
   endDate: string;
 };
-
-export type ArquitecturaReportsVentasDto = {
-  cobranzasPeriodo: number;
-  pagosRegistradosPeriodo: number;
-  proyectosConCobroEnPeriodo: number;
-  carteraPendienteCuotas: number;
+export type ReportMoney = { currency: string; amount: number };
+export type ReportProject = {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  createdDate: string;
+  currency: string;
+  budget: number;
+  actualCost: number;
+  paid: number;
+  pending: number;
+  utility: number;
+  marginPct: number | null;
+  unconverted: ReportMoney[];
 };
-
-export type ArquitecturaReportsConversionDto = {
-  proyectosPorEstado: { status: string; count: number }[];
-  proyectosNuevosPeriodo: number;
-  proyectosFinalizadosPeriodo: number;
-  presupuestosAprobadosPeriodo: number;
-  presupuestosRechazadosPeriodo: number;
-  presupuestosEnviadosSnapshot: number;
-  tasaCierrePresupuestoPct: number | null;
+export type ReportCollection = {
+  id: string;
+  projectId: string;
+  projectCode: string;
+  concept: string;
+  date: string;
+  currency: string;
+  amount: number;
 };
-
-export type ArquitecturaReportsRentabilidadDto = {
-  volumenPresupuestosAprobadosPeriodo: number;
-  costosEjecucionPeriodo: number;
-  comprasMaterialesPeriodo: number;
-  margenBrutoEstimado: number;
-  margenBrutoPct: number | null;
+export type ReportSupplier = {
+  key: string;
+  supplierId: string | null;
+  name: string;
+  currency: string;
+  actualCost: number;
+  paid: number;
+  balance: number;
+  catalogPurchases: number;
 };
-
-export type ArquitecturaReportsProductividadDto = {
-  tareasTotales: number;
-  tareasCompletadasSnapshot: number;
-  tareasCompletadasPeriodo: number;
-  pctAvanceTareas: number | null;
-  evidenciasPeriodo: number;
-  incidenciasAbiertas: number;
-  progresoPromedioProyectosPct: number | null;
-};
-
-export type ArquitecturaReportsCostosCategoriaDto = {
-  category: string;
-  total: number;
-};
-
-export type ArquitecturaReportsCostosDto = {
-  ejecucionPorCategoria: ArquitecturaReportsCostosCategoriaDto[];
-  comprasProveedoresPeriodo: number;
-  totalCostosPeriodo: number;
-};
-
-export type ArquitecturaReportsKpisDto = {
-  proyectosActivos: number;
-  proyectosEnEjecucion: number;
-  clientesTotales: number;
-  presupuestosBorrador: number;
-};
-
 export type ArquitecturaReportsDashboardDto = {
   applicationSlug: string;
   range: ArquitecturaReportsDateRange;
-  ventas: ArquitecturaReportsVentasDto;
-  conversion: ArquitecturaReportsConversionDto;
-  rentabilidad: ArquitecturaReportsRentabilidadDto;
-  productividad: ArquitecturaReportsProductividadDto;
-  costos: ArquitecturaReportsCostosDto;
-  kpis: ArquitecturaReportsKpisDto;
+  projects: ReportProject[];
+  profitability: ReportProject[];
+  collections: ReportCollection[];
+  suppliers: ReportSupplier[];
+  monthly: { key: string; projects: number; collections: ReportMoney[] }[];
+  totals: {
+    budget: ReportMoney[];
+    actualCost: ReportMoney[];
+    collected: ReportMoney[];
+    pending: ReportMoney[];
+    supplierBalance: ReportMoney[];
+    catalogPurchases: ReportMoney[];
+  };
+  stages: { status: string; count: number }[];
+  kpis: {
+    activeProjects: number;
+    inExecution: number;
+    clients: number;
+    quotation: number;
+    newProjects: number;
+    tasks: number;
+    completedTasks: number;
+    openIncidents: number;
+  };
+  alerts: {
+    overdueProjects: number;
+    pendingProjects: number;
+    unpaidSuppliers: number;
+    unconvertedPayments: number;
+  };
 };

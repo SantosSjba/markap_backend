@@ -27,6 +27,8 @@ export interface ArquitecturaFinancePaymentDto {
   paymentType: string;
   status: string;
   scheduleItemId: string | null;
+  currency: string | null;
+  exchangeRate: number | null;
 }
 
 export interface ArquitecturaFinanceExpenseLineDto {
@@ -117,6 +119,8 @@ export interface CreateArquitecturaFinancePaymentPayload {
   paymentType?: string;
   status: string;
   scheduleItemId?: string | null;
+  currency?: string | null;
+  exchangeRate?: number | null;
 }
 
 export interface UpdateArquitecturaFinancePaymentPayload {
@@ -126,6 +130,8 @@ export interface UpdateArquitecturaFinancePaymentPayload {
   paymentType?: string;
   status?: string;
   scheduleItemId?: string | null;
+  currency?: string | null;
+  exchangeRate?: number | null;
 }
 
 export interface ArquitecturaFinanceRepository {

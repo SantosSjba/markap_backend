@@ -8,6 +8,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { GetArquitecturaReportsDashboardUseCase } from '../../application/use-cases/arquitectura-reports/get-arquitectura-reports-dashboard.use-case';
+
 @ApiTags('Arquitectura — Reportes')
 @RequiresApplication('arquitectura')
 @Controller('arquitectura-reports')
@@ -21,7 +22,7 @@ export class ArquitecturaReportsController {
   @Get('dashboard')
   @ApiOperation({
     summary:
-      'Dashboard consolidado (ventas/cobranzas, conversión, rentabilidad, productividad, costos, KPIs)',
+      'Dashboard y reportes de proyectos, cobranzas y proveedores por moneda',
   })
   @ApiQuery({
     name: 'applicationSlug',
@@ -31,12 +32,12 @@ export class ArquitecturaReportsController {
   @ApiQuery({
     name: 'startDate',
     required: false,
-    description: 'YYYY-MM-DD (UTC)',
+    description: 'YYYY-MM-DD (hora de Lima)',
   })
   @ApiQuery({
     name: 'endDate',
     required: false,
-    description: 'YYYY-MM-DD (UTC)',
+    description: 'YYYY-MM-DD (hora de Lima)',
   })
   async dashboard(
     @Query('applicationSlug') applicationSlug?: string,

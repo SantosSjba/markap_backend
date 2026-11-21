@@ -1,19 +1,15 @@
+import { withUniqueSuffix } from '../../../../rentals/domain/utils/rental-code.util';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { BusinessReferencePort } from '../../../../../shared/application/ports/business-reference.port';
 import { assertAgentsBelongToApplication } from '../../../../../shared/application/validation/assert-agents-belong-to-application';
 import type { ApplicationRepository } from '../../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
 import {
-  ARQUITECTURA_CONFIG_REPOSITORY,
-  ARQUITECTURA_PROJECT_SERIES_KEY,
-  type ArquitecturaConfigRepository,
-} from '../../../domain/repositories/arquitectura-config.repository';
-import {
   ARQUITECTURA_PROJECT_REPOSITORY,
+  type CreateArquitecturaProjectData,
   type ArquitecturaProjectRepository,
   type ArquitecturaProjectStatus,
   type ArquitecturaProjectType,
-  type CreateArquitecturaProjectData,
 } from '../../../domain/repositories/arquitectura-project.repository';
 
 @Injectable()
@@ -23,14 +19,12 @@ export class CreateArquitecturaProjectUseCase {
     private readonly repo: ArquitecturaProjectRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applicationRepository: ApplicationRepository,
-    @Inject(ARQUITECTURA_CONFIG_REPOSITORY)
-    private readonly configRepository: ArquitecturaConfigRepository,
     private readonly references: BusinessReferencePort,
   ) {}
 
   async execute(input: {
     applicationSlug: string;
-    code?: string;
+    code: string;
     name: string;
     clientId: string;
     projectType: ArquitecturaProjectType;
@@ -42,6 +36,9 @@ export class CreateArquitecturaProjectUseCase {
     currency?: string;
     defaultUtilityPct?: number | null;
     defaultIgvPct?: number | null;
+    defaultOverheadPct?: number | null;
+    exchangeRate?: number | null;
+    districtId?: string | null;
     areaSqm?: number | null;
     levelsCount?: number | null;
     environmentsNote?: string | null;
@@ -66,23 +63,15 @@ export class CreateArquitecturaProjectUseCase {
       );
     }
 
-    const code = input.code?.trim()
-      ? input.code.trim()
-      : await this.configRepository.allocateNextCode(
-          app.id,
-          ARQUITECTURA_PROJECT_SERIES_KEY,
-        );
-
-    const dup = await this.references.projectCodeExists(
-      'arquitectura',
-      app.id,
-      code,
-    );
-    if (dup) {
-      throw new BadRequestException(
-        'Ya existe un proyecto con ese código en esta aplicación',
-      );
+    const requestedCode = input.code.trim();
+    if (!requestedCode) {
+      throw new BadRequestException('Ingrese el código del proyecto');
     }
+    // Mismo tipo, distrito y cliente en el año → `…-2`, `…-3` (como Ventas)
+    const code = withUniqueSuffix(
+      requestedCode,
+      await this.repo.listCodesWithPrefix(app.id, requestedCode),
+    );
 
     const client = await this.references.projectClientExists(
       app.id,
@@ -122,6 +111,9 @@ export class CreateArquitecturaProjectUseCase {
       currency: input.currency,
       defaultUtilityPct: input.defaultUtilityPct,
       defaultIgvPct: input.defaultIgvPct,
+      defaultOverheadPct: input.defaultOverheadPct,
+      exchangeRate: input.exchangeRate,
+      districtId: input.districtId,
       areaSqm: input.areaSqm,
       levelsCount: input.levelsCount,
       environmentsNote: input.environmentsNote,

@@ -1,15 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-  ArquitecturaProjectBudgetRepository,
-  ProjectBudgetDetailDto,
+import {
+  ARQUITECTURA_PROJECT_BUDGET_REPOSITORY,
+  type ArquitecturaProjectBudgetRepository,
 } from '../../../domain/repositories/arquitectura-project-budget.repository';
-import { ARQUITECTURA_PROJECT_BUDGET_REPOSITORY } from '../../../domain/repositories/arquitectura-project-budget.repository';
-export interface SyncBudgetFromExecutionResult {
-  updatedLineItems: number;
-  unmatchedConcepts: string[];
-  budget: ProjectBudgetDetailDto;
-}
 
+/** Lleva a «costo real» los costos de Ejecución cuyo concepto coincide con la descripción. */
 @Injectable()
 export class SyncArquitecturaProjectBudgetFromExecutionUseCase {
   constructor(
@@ -17,10 +12,7 @@ export class SyncArquitecturaProjectBudgetFromExecutionUseCase {
     private readonly repo: ArquitecturaProjectBudgetRepository,
   ) {}
 
-  execute(
-    projectId: string,
-    applicationSlug = 'arquitectura',
-  ): Promise<SyncBudgetFromExecutionResult> {
+  execute(projectId: string, applicationSlug = 'arquitectura') {
     return this.repo.syncActualCostsFromExecution(projectId, applicationSlug);
   }
 }

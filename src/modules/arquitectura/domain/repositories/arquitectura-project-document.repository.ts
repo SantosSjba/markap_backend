@@ -19,13 +19,23 @@ export interface ArquitecturaProjectDocumentListItem {
   title: string;
   fileUrl: string | null;
   archivoId: string | null;
+  /** Datos del archivo subido (null en documentos solo con enlace) */
+  fileName: string | null;
+  mimeType: string | null;
+  sizeBytes: number | null;
   downloadUrl?: string | null;
   createdAt: string;
 }
 
+export interface ArquitecturaProjectDocumentStats {
+  total: number;
+  byType: Record<ArquitecturaDocumentType, number>;
+}
+
 export interface ListArquitecturaProjectDocumentsFilters {
   applicationSlug: string;
-  docType: ArquitecturaDocumentType;
+  /** Sin tipo = todos */
+  docType?: ArquitecturaDocumentType;
   page: number;
   limit: number;
   search?: string;
@@ -68,6 +78,10 @@ export interface ArquitecturaProjectDocumentRepository {
     data: UpdateArquitecturaProjectDocumentData,
   ): Promise<ArquitecturaProjectDocumentListItem | null>;
   delete(id: string, applicationSlug: string): Promise<boolean>;
+  stats(
+    applicationSlug: string,
+    projectId?: string,
+  ): Promise<ArquitecturaProjectDocumentStats>;
 }
 
 export const ARQUITECTURA_PROJECT_DOCUMENT_REPOSITORY = Symbol(

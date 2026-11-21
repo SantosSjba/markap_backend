@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { formatDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
-import { getArquitecturaProjectBudgetPriceTotal } from '../../../../../shared/infrastructure/database/prisma/helpers/project-budget-query.helper';
+import { getArquitecturaBudgetTotal } from '../helpers/arquitectura-budget-total.helper';
 import {
   Atomic,
   PrismaService,
 } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import type {
+  CreateArquitecturaFinancePaymentPayload,
+  CreateArquitecturaFinanceSchedulePayload,
   ArquitecturaFinanceExpenseLineDto,
   ArquitecturaFinanceExpenseSummaryDto,
   ArquitecturaFinanceIncomeSummaryDto,
@@ -16,11 +18,10 @@ import type {
   ArquitecturaFinanceProfitabilityDto,
   ArquitecturaFinanceRepository,
   ArquitecturaFinanceScheduleDto,
-  CreateArquitecturaFinancePaymentPayload,
-  CreateArquitecturaFinanceSchedulePayload,
   UpdateArquitecturaFinancePaymentPayload,
   UpdateArquitecturaFinanceSchedulePayload,
 } from '../../../domain/repositories/arquitectura-finance.repository';
+
 function num(v: unknown): number {
   if (v == null) return 0;
   const n = Number(v);
@@ -128,23 +129,23 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
     });
     if (!project || project.application.slug !== slug) return null;
 
-    const [schedules, payments, costs, budgetPriceTotal, sectionCount] =
-      await Promise.all([
-        this.prisma.arquitecturaFinanceIncomeSchedule.findMany({
-          where: { projectId },
-          orderBy: [{ sortOrder: 'asc' }, { dueDate: 'asc' }],
-        }),
-        this.prisma.arquitecturaProjectPayment.findMany({
-          where: { projectId },
-          orderBy: { paidAt: 'desc' },
-        }),
-        this.prisma.arquitecturaExecutionActualCost.findMany({
-          where: { projectId },
-          orderBy: { occurredAt: 'desc' },
-        }),
-        getArquitecturaProjectBudgetPriceTotal(this.prisma, projectId),
-        this.prisma.arquitecturaProjectSection.count({ where: { projectId } }),
-      ]);
+    const [schedules, payments, costs, budgetSummary] = await Promise.all([
+      this.prisma.arquitecturaFinanceIncomeSchedule.findMany({
+        where: { projectId },
+        orderBy: [{ sortOrder: 'asc' }, { dueDate: 'asc' }],
+      }),
+      this.prisma.arquitecturaProjectPayment.findMany({
+        where: { projectId },
+        orderBy: { paidAt: 'desc' },
+      }),
+      this.prisma.arquitecturaExecutionActualCost.findMany({
+        where: { projectId },
+        orderBy: { occurredAt: 'desc' },
+      }),
+      getArquitecturaBudgetTotal(this.prisma, projectId),
+    ]);
+    const budgetPriceTotal = budgetSummary.total;
+    const sectionCount = budgetSummary.rowCount;
 
     const schedulePaidMap = new Map<string, number>();
     const groupedPaid = await this.prisma.arquitecturaProjectPayment.groupBy({
@@ -183,6 +184,8 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
         paymentType: p.paymentType ?? 'OTHER',
         status: p.status,
         scheduleItemId: p.scheduleItemId,
+        currency: p.currency ?? null,
+        exchangeRate: p.exchangeRate != null ? num(p.exchangeRate) : null,
       }),
     );
 
@@ -434,6 +437,11 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
         paymentType: payload.paymentType?.trim() || 'OTHER',
         status: payload.status.trim(),
         scheduleItemId,
+        currency: payload.currency || null,
+        exchangeRate:
+          payload.exchangeRate != null
+            ? new Prisma.Decimal(payload.exchangeRate)
+            : null,
       },
     });
 
@@ -447,6 +455,8 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
       paymentType: row.paymentType ?? 'OTHER',
       status: row.status,
       scheduleItemId: row.scheduleItemId,
+      currency: row.currency ?? null,
+      exchangeRate: row.exchangeRate != null ? num(row.exchangeRate) : null,
     };
   }
 
@@ -489,6 +499,14 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
     if (payload.paymentType !== undefined)
       patch.paymentType = payload.paymentType.trim();
     if (payload.status !== undefined) patch.status = payload.status.trim();
+    if (payload.currency !== undefined)
+      patch.currency = payload.currency || null;
+    if (payload.exchangeRate !== undefined) {
+      patch.exchangeRate =
+        payload.exchangeRate === null
+          ? null
+          : new Prisma.Decimal(payload.exchangeRate);
+    }
     if (payload.scheduleItemId !== undefined) {
       patch.scheduleItem = scheduleItemId
         ? { connect: { id: scheduleItemId } }
@@ -518,6 +536,9 @@ export class ArquitecturaFinancePrismaRepository implements ArquitecturaFinanceR
       paymentType: updated.paymentType ?? 'OTHER',
       status: updated.status,
       scheduleItemId: updated.scheduleItemId,
+      currency: updated.currency ?? null,
+      exchangeRate:
+        updated.exchangeRate != null ? num(updated.exchangeRate) : null,
     };
   }
 

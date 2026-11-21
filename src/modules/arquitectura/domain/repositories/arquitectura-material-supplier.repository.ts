@@ -10,6 +10,9 @@ export interface ArquitecturaSupplierListItem {
   phone: string | null;
   email: string | null;
   linkedMaterialsCount: number;
+  /** Partidas de presupuestos activos asignadas a este proveedor */
+  projectItemsCount: number;
+  lastPurchaseAt: string | null;
   updatedAt: string;
 }
 
@@ -32,8 +35,29 @@ export interface ArquitecturaMaterialPurchaseDto {
   quantity: number;
   unitPrice: number;
   totalAmount: number;
+  currency: string;
   invoiceRef: string | null;
   notes: string | null;
+}
+
+/** Partida de un presupuesto de proyecto comprada a este proveedor */
+export interface ArquitecturaSupplierProjectItemDto {
+  rowId: string;
+  description: string;
+  status: string;
+  cost: number | null;
+  actualCost: number | null;
+  paid: number;
+  currency: string;
+  project: { id: string; code: string; name: string };
+}
+
+export interface ArquitecturaSupplierStats {
+  total: number;
+  withMaterials: number;
+  withProjects: number;
+  /** Compras de catálogo del mes actual, por moneda */
+  purchasedThisMonth: { currency: string; amount: number }[];
 }
 
 export interface ArquitecturaSupplierDetail {
@@ -45,6 +69,7 @@ export interface ArquitecturaSupplierDetail {
   email: string | null;
   catalogLinks: ArquitecturaSupplierCatalogLinkDto[];
   purchases: ArquitecturaMaterialPurchaseDto[];
+  projectItems: ArquitecturaSupplierProjectItemDto[];
   updatedAt: string;
 }
 
@@ -69,6 +94,7 @@ export interface RecordArquitecturaMaterialPurchasePayload {
   purchasedAt: Date;
   quantity: number;
   unitPrice: number;
+  currency?: string;
   invoiceRef?: string | null;
   notes?: string | null;
 }
@@ -115,4 +141,5 @@ export interface ArquitecturaMaterialSupplierRepository {
     supplierId: string,
     payload: RecordArquitecturaMaterialPurchasePayload,
   ): Promise<ArquitecturaSupplierDetail>;
+  stats(applicationSlug: string): Promise<ArquitecturaSupplierStats>;
 }

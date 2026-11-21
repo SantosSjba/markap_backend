@@ -2,13 +2,23 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import type {
+  CreateArquitecturaProjectDocumentData,
   ArquitecturaProjectDocumentListItem,
   ArquitecturaProjectDocumentRepository,
-  CreateArquitecturaProjectDocumentData,
+  ArquitecturaProjectDocumentStats,
   ListArquitecturaProjectDocumentsFilters,
   ListArquitecturaProjectDocumentsResult,
   UpdateArquitecturaProjectDocumentData,
 } from '../../../domain/repositories/arquitectura-project-document.repository';
+import { ARQUITECTURA_DOCUMENT_TYPES } from '../../../domain/repositories/arquitectura-project-document.repository';
+
+const DOCUMENT_INCLUDE = {
+  project: { select: { code: true, name: true } },
+  archivo: {
+    select: { originalFileName: true, mimeType: true, sizeBytes: true },
+  },
+} satisfies Prisma.ArquitecturaProjectDocumentInclude;
+
 @Injectable()
 export class ArquitecturaProjectDocumentPrismaRepository implements ArquitecturaProjectDocumentRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -21,8 +31,12 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
       title: string;
       fileUrl: string | null;
       archivoId: string | null;
-
       createdAt: Date;
+      archivo?: {
+        originalFileName: string;
+        mimeType: string | null;
+        sizeBytes: number | null;
+      } | null;
     },
     project: { code: string; name: string },
   ): ArquitecturaProjectDocumentListItem {
@@ -35,6 +49,9 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
       title: doc.title,
       fileUrl: doc.fileUrl,
       archivoId: doc.archivoId,
+      fileName: doc.archivo?.originalFileName ?? null,
+      mimeType: doc.archivo?.mimeType ?? null,
+      sizeBytes: doc.archivo?.sizeBytes ?? null,
       createdAt: doc.createdAt.toISOString(),
     };
   }
@@ -56,8 +73,8 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
           deletedAt: null,
         },
       },
-      { docType: filters.docType },
     ];
+    if (filters.docType) andParts.push({ docType: filters.docType });
 
     if (filters.projectId?.trim()) {
       andParts.push({ projectId: filters.projectId.trim() });
@@ -81,9 +98,7 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
     const [rows, total] = await Promise.all([
       this.prisma.arquitecturaProjectDocument.findMany({
         where,
-        include: {
-          project: { select: { code: true, name: true } },
-        },
+        include: DOCUMENT_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
@@ -118,6 +133,7 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
     if (!project) return null;
 
     const row = await this.prisma.arquitecturaProjectDocument.create({
+      include: DOCUMENT_INCLUDE,
       data: {
         projectId: project.id,
         docType: data.docType,
@@ -161,12 +177,34 @@ export class ArquitecturaProjectDocumentPrismaRepository implements Arquitectura
     const row = await this.prisma.arquitecturaProjectDocument.update({
       where: { id },
       data: patch,
-      include: {
-        project: { select: { code: true, name: true } },
-      },
+      include: DOCUMENT_INCLUDE,
     });
 
     return this.mapRow(row, row.project);
+  }
+
+  async stats(
+    applicationSlug: string,
+    projectId?: string,
+  ): Promise<ArquitecturaProjectDocumentStats> {
+    const groups = await this.prisma.arquitecturaProjectDocument.groupBy({
+      by: ['docType'],
+      where: {
+        project: { application: { slug: applicationSlug }, deletedAt: null },
+        ...(projectId ? { projectId } : {}),
+      },
+      _count: { _all: true },
+    });
+    const byType = Object.fromEntries(
+      ARQUITECTURA_DOCUMENT_TYPES.map((t) => [t, 0]),
+    ) as ArquitecturaProjectDocumentStats['byType'];
+    let total = 0;
+    for (const g of groups) {
+      total += g._count._all;
+      if (g.docType in byType)
+        byType[g.docType as keyof typeof byType] = g._count._all;
+    }
+    return { total, byType };
   }
 
   async delete(id: string, applicationSlug: string): Promise<boolean> {

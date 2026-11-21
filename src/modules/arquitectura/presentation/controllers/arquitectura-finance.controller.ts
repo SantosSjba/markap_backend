@@ -33,6 +33,7 @@ import { CreateArquitecturaFinancePaymentDto } from '../dtos/arquitectura-financ
 import { CreateArquitecturaFinanceScheduleDto } from '../dtos/arquitectura-finance/create-finance-schedule.dto';
 import { UpdateArquitecturaFinancePaymentDto } from '../dtos/arquitectura-finance/update-finance-payment.dto';
 import { UpdateArquitecturaFinanceScheduleDto } from '../dtos/arquitectura-finance/update-finance-schedule.dto';
+
 function parseIsoDate(s: string): Date {
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) throw new Error('INVALID_DATE');
@@ -153,6 +154,8 @@ export class ArquitecturaFinanceController {
         paymentType: dto.paymentType ?? 'OTHER',
         status: dto.status,
         scheduleItemId: dto.scheduleItemId ?? null,
+        currency: dto.currency ?? null,
+        exchangeRate: dto.exchangeRate ?? null,
       },
     );
   }
@@ -178,6 +181,8 @@ export class ArquitecturaFinanceController {
         paymentType: dto.paymentType,
         status: dto.status,
         scheduleItemId: dto.scheduleItemId,
+        currency: dto.currency,
+        exchangeRate: dto.exchangeRate,
       },
     );
   }

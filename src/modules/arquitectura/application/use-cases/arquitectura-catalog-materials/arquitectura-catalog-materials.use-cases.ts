@@ -9,12 +9,13 @@ import type { ApplicationRepository } from '../../../../identity/domain/reposito
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
 import {
   ARQUITECTURA_CATALOG_MATERIAL_REPOSITORY,
+  type CreateArquitecturaCatalogMaterialPayload,
   type ArquitecturaCatalogMaterialDetail,
   type ArquitecturaCatalogMaterialRepository,
-  type CreateArquitecturaCatalogMaterialPayload,
   type ListArquitecturaCatalogMaterialsFilters,
   type UpdateArquitecturaCatalogMaterialPayload,
 } from '../../../domain/repositories/arquitectura-catalog-material.repository';
+
 const SLUG = 'arquitectura';
 
 function assertArquitectura(slug: string) {
@@ -116,5 +117,19 @@ export class DeleteArquitecturaCatalogMaterialUseCase {
     const exists = await this.repo.findById(id, SLUG);
     if (!exists) throw new NotFoundException('Material no encontrado');
     await this.repo.delete(id);
+  }
+}
+
+/** Indicadores del catálogo (total, sin stock, sin proveedor) y categorías para el filtro. */
+@Injectable()
+export class GetArquitecturaCatalogMaterialStatsUseCase {
+  constructor(
+    @Inject(ARQUITECTURA_CATALOG_MATERIAL_REPOSITORY)
+    private readonly repo: ArquitecturaCatalogMaterialRepository,
+  ) {}
+
+  execute(applicationSlug: string) {
+    assertArquitectura(applicationSlug);
+    return this.repo.stats(SLUG);
   }
 }

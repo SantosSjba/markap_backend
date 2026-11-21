@@ -9,7 +9,7 @@ model ArquitecturaFinanceIncomeSchedule {
   amount    Decimal  @map("amount") @db.Decimal(14, 2)
   concept   String   @map("concept") @db.Text
   sortOrder Int      @default(0) @map("sort_order")
-  /// PENDING | PARTIAL | PAID | WAIVED
+  /// PENDING | PARTIAL | PAID | WAIVED (WAIVED no recalcula por pagos)
   status    String   @default("PENDING") @map("status")
 
   createdAt DateTime @default(now()) @map("created_at")

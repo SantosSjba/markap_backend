@@ -31,6 +31,7 @@ import type { UploadedFile as MulterUploadedFile } from '../../../../shared/type
 import { parseIntegerQuery } from '../../../../shared/utils/parse-integer-query.util';
 import { CreateArquitecturaProjectDocumentUseCase } from '../../application/use-cases/arquitectura-project-documents/create-arquitectura-project-document.use-case';
 import { DeleteArquitecturaProjectDocumentUseCase } from '../../application/use-cases/arquitectura-project-documents/delete-arquitectura-project-document.use-case';
+import { GetArquitecturaProjectDocumentStatsUseCase } from '../../application/use-cases/arquitectura-project-documents/get-arquitectura-project-document-stats.use-case';
 import { ListArquitecturaProjectDocumentsUseCase } from '../../application/use-cases/arquitectura-project-documents/list-arquitectura-project-documents.use-case';
 import { UpdateArquitecturaProjectDocumentUseCase } from '../../application/use-cases/arquitectura-project-documents/update-arquitectura-project-document.use-case';
 import {
@@ -40,7 +41,7 @@ import {
 import { CreateArquitecturaProjectDocumentDto } from '../dtos/arquitectura-documents/create-arquitectura-project-document.dto';
 import { UpdateArquitecturaProjectDocumentDto } from '../dtos/arquitectura-documents/update-arquitectura-project-document.dto';
 
-@ApiTags('Arquitectura - Documentos')
+@ApiTags('Arquitectura — Documentos')
 @RequiresApplication('arquitectura')
 @Controller('arquitectura-documents')
 @UseGuards(JwtAuthGuard)
@@ -52,6 +53,7 @@ export class ArquitecturaDocumentsController {
     private readonly updateUc: UpdateArquitecturaProjectDocumentUseCase,
     private readonly deleteUc: DeleteArquitecturaProjectDocumentUseCase,
     private readonly genArchivo: FileStoragePort,
+    private readonly statsUc: GetArquitecturaProjectDocumentStatsUseCase,
   ) {}
 
   private parseDocType(raw?: string): ArquitecturaDocumentType {
@@ -84,7 +86,11 @@ export class ArquitecturaDocumentsController {
   @Get()
   @ApiOperation({ summary: 'Listar documentos por tipo y aplicación' })
   @ApiQuery({ name: 'applicationSlug', required: false })
-  @ApiQuery({ name: 'docType', required: true })
+  @ApiQuery({
+    name: 'docType',
+    required: false,
+    description: 'Sin valor = todos los tipos',
+  })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiQuery({ name: 'search', required: false })
@@ -100,7 +106,7 @@ export class ArquitecturaDocumentsController {
   ) {
     const result = await this.listUc.execute({
       applicationSlug: applicationSlug ?? 'arquitectura',
-      docType: this.parseDocType(docType),
+      docType: docType?.trim() ? this.parseDocType(docType) : undefined,
       page: Math.max(1, parseIntegerQuery(page, 1, 1, 1000000)),
       limit: Math.min(50, Math.max(1, parseIntegerQuery(limit, 10, 1, 100))),
       search: search?.trim() || undefined,
@@ -112,6 +118,20 @@ export class ArquitecturaDocumentsController {
         result.data.map((row) => this.withDownloadUrl(row)),
       ),
     };
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: 'Cantidad de documentos por tipo' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'projectId', required: false })
+  stats(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('projectId') projectId?: string,
+  ) {
+    return this.statsUc.execute(
+      applicationSlug ?? 'arquitectura',
+      projectId?.trim() || undefined,
+    );
   }
 
   @Post('upload')

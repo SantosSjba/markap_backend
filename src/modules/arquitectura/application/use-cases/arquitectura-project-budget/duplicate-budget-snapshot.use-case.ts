@@ -1,15 +1,10 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-  ArquitecturaProjectBudgetRepository,
-  ProjectBudgetDetailDto,
+import {
+  ARQUITECTURA_PROJECT_BUDGET_REPOSITORY,
+  type ArquitecturaProjectBudgetRepository,
 } from '../../../domain/repositories/arquitectura-project-budget.repository';
-import { ARQUITECTURA_PROJECT_BUDGET_REPOSITORY } from '../../../domain/repositories/arquitectura-project-budget.repository';
-export interface DuplicateBudgetSnapshotResult {
-  sectionsCreated: number;
-  lineItemsCreated: number;
-  budget: ProjectBudgetDetailDto;
-}
 
+/** Copia el presupuesto activo (filas, costos reales y abonos) como nueva versión activa. */
 @Injectable()
 export class DuplicateArquitecturaProjectBudgetSnapshotUseCase {
   constructor(
@@ -17,10 +12,7 @@ export class DuplicateArquitecturaProjectBudgetSnapshotUseCase {
     private readonly repo: ArquitecturaProjectBudgetRepository,
   ) {}
 
-  execute(
-    projectId: string,
-    applicationSlug = 'arquitectura',
-  ): Promise<DuplicateBudgetSnapshotResult> {
-    return this.repo.duplicateBudgetSnapshot(projectId, applicationSlug);
+  execute(projectId: string, applicationSlug = 'arquitectura') {
+    return this.repo.duplicateActive(projectId, applicationSlug);
   }
 }

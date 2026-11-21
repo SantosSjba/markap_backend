@@ -142,6 +142,17 @@ export interface CreateArquitecturaExecutionActualCostPayload {
   catalogMaterialId?: string | null;
 }
 
+export interface CreateArquitecturaExecutionMilestonePayload {
+  title: string;
+  plannedDate: Date;
+}
+
+export interface UpdateArquitecturaExecutionMilestonePayload {
+  title?: string;
+  plannedDate?: Date;
+  completedAt?: Date | null;
+}
+
 export interface ArquitecturaExecutionRepository {
   ensureProjectScope(
     projectId: string,
@@ -180,4 +191,14 @@ export interface ArquitecturaExecutionRepository {
     payload: CreateArquitecturaExecutionActualCostPayload,
   ): Promise<ArquitecturaExecutionActualCostDto>;
   deleteActualCost(projectId: string, costId: string): Promise<boolean>;
+  createMilestone(
+    projectId: string,
+    payload: CreateArquitecturaExecutionMilestonePayload,
+  ): Promise<ArquitecturaExecutionMilestoneDto>;
+  updateMilestone(
+    projectId: string,
+    milestoneId: string,
+    payload: UpdateArquitecturaExecutionMilestonePayload,
+  ): Promise<ArquitecturaExecutionMilestoneDto | null>;
+  deleteMilestone(projectId: string, milestoneId: string): Promise<boolean>;
 }

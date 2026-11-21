@@ -28,6 +28,7 @@ import {
 } from '../../application/use-cases/arquitectura-calendar/arquitectura-calendar.use-cases';
 import { CreateArquitecturaCalendarEventDto } from '../dtos/arquitectura-calendar/create-calendar-event.dto';
 import { UpdateArquitecturaCalendarEventDto } from '../dtos/arquitectura-calendar/update-calendar-event.dto';
+
 function parseIsoDateTime(s?: string | null): Date | null | undefined {
   if (s === undefined) return undefined;
   if (s === null || String(s).trim() === '') return null;
@@ -35,7 +36,7 @@ function parseIsoDateTime(s?: string | null): Date | null | undefined {
   return Number.isNaN(d.getTime()) ? undefined : d;
 }
 
-@ApiTags('arquitectura — Calendario')
+@ApiTags('Arquitectura — Cronograma')
 @RequiresApplication('arquitectura')
 @Controller('arquitectura-calendar')
 @UseGuards(JwtAuthGuard)
@@ -51,7 +52,7 @@ export class ArquitecturaCalendarController {
   @Get('feed')
   @ApiOperation({
     summary:
-      'Agenda unificada: eventos manuales + vencimientos de cobranzas programados',
+      'Agenda unificada: eventos manuales + hitos + tareas de ejecución + vencimientos de cobranzas programados',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'from', required: true, example: '2026-05-01' })
@@ -78,7 +79,7 @@ export class ArquitecturaCalendarController {
   @Post('events')
   @ApiOperation({
     summary:
-      'Crear reunion, visita, visita de obra, fecha limite o bloque de equipo',
+      'Crear reunión, visita, instalación agendada, fecha límite o bloque de equipo',
   })
   async create(
     @Body() dto: CreateArquitecturaCalendarEventDto,

@@ -7,8 +7,8 @@ import {
   ARQUITECTURA_PROJECT_LIFECYCLE_STAGES,
 } from '../../domain/constants/arquitectura-project-stages.constants';
 import {
-  ARQUITECTURA_CONFIG_REPOSITORY,
   ARQUITECTURA_PROJECT_SERIES_KEY,
+  ARQUITECTURA_CONFIG_REPOSITORY,
   type ArquitecturaConfigRepository,
   type ArquitecturaProjectStageInput,
 } from '../../domain/repositories/arquitectura-config.repository';
@@ -46,9 +46,9 @@ export class ArquitecturaConfigOperationsService {
     if (!row) {
       return {
         arquitecturaProject: {
-          prefix: 'ARQ-PRY',
+          prefix: 'INT-PRY',
           lastNumber: 0,
-          nextPreview: 'ARQ-PRY-0001',
+          nextPreview: 'INT-PRY-0001',
         },
       };
     }

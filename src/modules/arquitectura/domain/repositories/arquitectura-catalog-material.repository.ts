@@ -16,8 +16,10 @@ export interface ArquitecturaCatalogMaterialListItem {
   brand: string;
   unit: string;
   price: number;
+  currency: string;
   stock: number;
   imageCount: number;
+  suppliersCount: number;
   updatedAt: string;
 }
 
@@ -29,10 +31,42 @@ export interface ArquitecturaCatalogMaterialDetail {
   brand: string;
   unit: string;
   price: number;
+  currency: string;
+  description: string | null;
   stock: number;
   technicalSheetUrl: string | null;
   images: ArquitecturaCatalogMaterialImageDto[];
+  suppliers: ArquitecturaCatalogMaterialSupplierDto[];
+  purchases: ArquitecturaCatalogMaterialPurchaseDto[];
   updatedAt: string;
+}
+
+export interface ArquitecturaCatalogMaterialSupplierDto {
+  linkId: string;
+  supplierId: string;
+  companyName: string;
+  ruc: string;
+  supplierSku: string | null;
+}
+
+export interface ArquitecturaCatalogMaterialPurchaseDto {
+  id: string;
+  supplierId: string;
+  supplierName: string;
+  purchasedAt: string;
+  quantity: number;
+  unitPrice: number;
+  totalAmount: number;
+  currency: string;
+  invoiceRef: string | null;
+}
+
+export interface ArquitecturaCatalogMaterialStats {
+  total: number;
+  /** Categorías usadas (para el filtro) */
+  categories: string[];
+  outOfStock: number;
+  withoutSupplier: number;
 }
 
 export interface CreateArquitecturaCatalogMaterialPayload {
@@ -42,6 +76,8 @@ export interface CreateArquitecturaCatalogMaterialPayload {
   brand: string;
   unit: string;
   price: number;
+  currency?: string;
+  description?: string | null;
   stock?: number;
   technicalSheetUrl?: string | null;
   imageUrls?: string[];
@@ -53,6 +89,8 @@ export interface UpdateArquitecturaCatalogMaterialPayload {
   brand?: string;
   unit?: string;
   price?: number;
+  currency?: string;
+  description?: string | null;
   stock?: number;
   technicalSheetUrl?: string | null;
   /** Si se envía, reemplaza todas las imágenes por orden */
@@ -65,6 +103,8 @@ export interface ListArquitecturaCatalogMaterialsFilters {
   limit: number;
   search?: string;
   category?: string;
+  /** `OUT` = sin stock */
+  stock?: 'OUT';
 }
 
 export interface ListArquitecturaCatalogMaterialsResult {
@@ -91,4 +131,5 @@ export interface ArquitecturaCatalogMaterialRepository {
     payload: UpdateArquitecturaCatalogMaterialPayload,
   ): Promise<ArquitecturaCatalogMaterialDetail>;
   delete(id: string): Promise<void>;
+  stats(applicationSlug: string): Promise<ArquitecturaCatalogMaterialStats>;
 }

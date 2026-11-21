@@ -6,17 +6,19 @@ import {
 } from '@nestjs/common';
 import { BusinessReferencePort } from '../../../../../shared/application/ports/business-reference.port';
 import { PersistenceErrorPort } from '../../../../../shared/application/ports/persistence-error.port';
+
 import type { ApplicationRepository } from '../../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
 import {
   ARQUITECTURA_MATERIAL_SUPPLIER_REPOSITORY,
+  type CreateArquitecturaMaterialSupplierPayload,
   type ArquitecturaMaterialSupplierRepository,
   type ArquitecturaSupplierDetail,
-  type CreateArquitecturaMaterialSupplierPayload,
   type ListArquitecturaMaterialSuppliersFilters,
   type RecordArquitecturaMaterialPurchasePayload,
   type UpdateArquitecturaMaterialSupplierPayload,
 } from '../../../domain/repositories/arquitectura-material-supplier.repository';
+
 const SLUG = 'arquitectura';
 
 function assertArquitectura(slug: string) {
@@ -217,5 +219,19 @@ export class RecordArquitecturaMaterialPurchaseUseCase {
       if (msg.includes('inválido')) throw new BadRequestException(msg);
       throw e;
     }
+  }
+}
+
+/** Indicadores de proveedores: con materiales, con partidas en proyectos y compras del mes. */
+@Injectable()
+export class GetArquitecturaMaterialSupplierStatsUseCase {
+  constructor(
+    @Inject(ARQUITECTURA_MATERIAL_SUPPLIER_REPOSITORY)
+    private readonly repo: ArquitecturaMaterialSupplierRepository,
+  ) {}
+
+  execute(applicationSlug: string) {
+    assertArquitectura(applicationSlug);
+    return this.repo.stats(SLUG);
   }
 }

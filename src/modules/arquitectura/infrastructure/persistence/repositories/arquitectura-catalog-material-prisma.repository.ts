@@ -2,13 +2,29 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import type {
+  CreateArquitecturaCatalogMaterialPayload,
   ArquitecturaCatalogMaterialDetail,
   ArquitecturaCatalogMaterialRepository,
-  CreateArquitecturaCatalogMaterialPayload,
+  ArquitecturaCatalogMaterialStats,
   ListArquitecturaCatalogMaterialsFilters,
   ListArquitecturaCatalogMaterialsResult,
   UpdateArquitecturaCatalogMaterialPayload,
 } from '../../../domain/repositories/arquitectura-catalog-material.repository';
+
+const DETAIL_INCLUDE = {
+  images: { orderBy: { sortOrder: 'asc' } },
+  supplierLinks: {
+    include: {
+      supplier: { select: { id: true, companyName: true, ruc: true } },
+    },
+  },
+  purchases: {
+    orderBy: { purchasedAt: 'desc' },
+    take: 50,
+    include: { supplier: { select: { id: true, companyName: true } } },
+  },
+} satisfies Prisma.ArquitecturaCatalogMaterialInclude;
+
 function num(v: unknown): number | null {
   if (v === null || v === undefined) return null;
   const n = Number(v);
@@ -19,19 +35,11 @@ function num(v: unknown): number | null {
 export class ArquitecturaCatalogMaterialPrismaRepository implements ArquitecturaCatalogMaterialRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  private mapDetail(row: {
-    id: string;
-    code: string;
-    name: string;
-    category: string;
-    brand: string;
-    unit: string;
-    price: Prisma.Decimal;
-    stock: Prisma.Decimal;
-    technicalSheetUrl: string | null;
-    updatedAt: Date;
-    images: { id: string; sortOrder: number; url: string }[];
-  }): ArquitecturaCatalogMaterialDetail {
+  private mapDetail(
+    row: Prisma.ArquitecturaCatalogMaterialGetPayload<{
+      include: typeof DETAIL_INCLUDE;
+    }>,
+  ): ArquitecturaCatalogMaterialDetail {
     return {
       id: row.id,
       code: row.code,
@@ -40,8 +48,28 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
       brand: row.brand,
       unit: row.unit,
       price: num(row.price) ?? 0,
+      currency: row.currency,
+      description: row.description,
       stock: num(row.stock) ?? 0,
       technicalSheetUrl: row.technicalSheetUrl,
+      suppliers: row.supplierLinks.map((l) => ({
+        linkId: l.id,
+        supplierId: l.supplier.id,
+        companyName: l.supplier.companyName,
+        ruc: l.supplier.ruc,
+        supplierSku: l.supplierSku,
+      })),
+      purchases: row.purchases.map((p) => ({
+        id: p.id,
+        supplierId: p.supplier.id,
+        supplierName: p.supplier.companyName,
+        purchasedAt: p.purchasedAt.toISOString(),
+        quantity: num(p.quantity) ?? 0,
+        unitPrice: num(p.unitPrice) ?? 0,
+        totalAmount: num(p.totalAmount) ?? 0,
+        currency: p.currency,
+        invoiceRef: p.invoiceRef,
+      })),
       images: row.images.map((im) => ({
         id: im.id,
         sortOrder: im.sortOrder,
@@ -69,6 +97,7 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
         category: { equals: filters.category.trim(), mode: 'insensitive' },
       });
     }
+    if (filters.stock === 'OUT') andParts.push({ stock: { lte: 0 } });
     if (filters.search?.trim()) {
       const q = filters.search.trim();
       andParts.push({
@@ -88,7 +117,7 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
     const [rows, total] = await Promise.all([
       this.prisma.arquitecturaCatalogMaterial.findMany({
         where,
-        include: { _count: { select: { images: true } } },
+        include: { _count: { select: { images: true, supplierLinks: true } } },
         orderBy: { updatedAt: 'desc' },
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
@@ -105,8 +134,10 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
         brand: r.brand,
         unit: r.unit,
         price: num(r.price) ?? 0,
+        currency: r.currency,
         stock: num(r.stock) ?? 0,
         imageCount: r._count.images,
+        suppliersCount: r._count.supplierLinks,
         updatedAt: r.updatedAt.toISOString(),
       })),
       total,
@@ -121,10 +152,7 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
   ): Promise<ArquitecturaCatalogMaterialDetail | null> {
     const row = await this.prisma.arquitecturaCatalogMaterial.findUnique({
       where: { id },
-      include: {
-        images: { orderBy: { sortOrder: 'asc' } },
-        application: { select: { slug: true } },
-      },
+      include: { ...DETAIL_INCLUDE, application: { select: { slug: true } } },
     });
     if (!row) return null;
     if (
@@ -149,6 +177,8 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
         brand: payload.brand.trim(),
         unit: payload.unit.trim(),
         price: new Prisma.Decimal(payload.price),
+        currency: payload.currency || 'PEN',
+        description: payload.description?.trim() || null,
         stock: new Prisma.Decimal(payload.stock ?? 0),
         technicalSheetUrl: payload.technicalSheetUrl?.trim() || null,
         images:
@@ -161,7 +191,7 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
               }
             : undefined,
       },
-      include: { images: { orderBy: { sortOrder: 'asc' } } },
+      include: DETAIL_INCLUDE,
     });
     return this.mapDetail(row);
   }
@@ -178,6 +208,9 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
     if (payload.unit !== undefined) patch.unit = payload.unit.trim();
     if (payload.price !== undefined)
       patch.price = new Prisma.Decimal(payload.price);
+    if (payload.currency !== undefined) patch.currency = payload.currency;
+    if (payload.description !== undefined)
+      patch.description = payload.description?.trim() || null;
     if (payload.stock !== undefined)
       patch.stock = new Prisma.Decimal(payload.stock);
     if (payload.technicalSheetUrl !== undefined) {
@@ -209,6 +242,33 @@ export class ArquitecturaCatalogMaterialPrismaRepository implements Arquitectura
     const detail = await this.findById(id);
     if (!detail) throw new Error('Material no encontrado.');
     return detail;
+  }
+
+  async stats(
+    applicationSlug: string,
+  ): Promise<ArquitecturaCatalogMaterialStats> {
+    const where = { application: { slug: applicationSlug } };
+    const [total, outOfStock, withoutSupplier, categories] = await Promise.all([
+      this.prisma.arquitecturaCatalogMaterial.count({ where }),
+      this.prisma.arquitecturaCatalogMaterial.count({
+        where: { ...where, stock: { lte: 0 } },
+      }),
+      this.prisma.arquitecturaCatalogMaterial.count({
+        where: { ...where, supplierLinks: { none: {} } },
+      }),
+      this.prisma.arquitecturaCatalogMaterial.findMany({
+        where,
+        distinct: ['category'],
+        select: { category: true },
+        orderBy: { category: 'asc' },
+      }),
+    ]);
+    return {
+      total,
+      outOfStock,
+      withoutSupplier,
+      categories: categories.map((c) => c.category),
+    };
   }
 
   async delete(id: string): Promise<void> {

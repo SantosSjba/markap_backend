@@ -34,27 +34,29 @@ import {
 } from '../../application/use-cases/arquitectura-project-budget/budget-attachments.use-case';
 import { DuplicateArquitecturaProjectBudgetSnapshotUseCase } from '../../application/use-cases/arquitectura-project-budget/duplicate-budget-snapshot.use-case';
 import { ImportArquitecturaProjectBudgetFromExcelUseCase } from '../../application/use-cases/arquitectura-project-budget/import-budget-from-excel.use-case';
+import { ExportArquitecturaProjectBudgetExcelUseCase } from '../../application/use-cases/arquitectura-project-budget/export-budget-excel.use-case';
 import {
-  CreateArquitecturaLineItemSupplierPaymentUseCase,
-  CreateArquitecturaProjectBudgetLineItemUseCase,
-  CreateArquitecturaProjectBudgetSectionUseCase,
-  DeleteArquitecturaLineItemSupplierPaymentUseCase,
-  DeleteArquitecturaProjectBudgetLineItemUseCase,
-  DeleteArquitecturaProjectBudgetSectionUseCase,
+  ActivateArquitecturaBudgetVersionUseCase,
+  CreateArquitecturaBudgetRowsUseCase,
+  CreateArquitecturaBudgetSupplierPaymentUseCase,
+  DeleteArquitecturaBudgetRowUseCase,
+  DeleteArquitecturaBudgetSupplierPaymentUseCase,
   GetArquitecturaProjectBudgetUseCase,
   GetArquitecturaProjectSettlementUseCase,
-  UpdateArquitecturaProjectBudgetLineItemUseCase,
-  UpdateArquitecturaProjectBudgetSectionUseCase,
+  MoveArquitecturaBudgetRowUseCase,
+  UpdateArquitecturaBudgetHeaderUseCase,
+  UpdateArquitecturaBudgetRowUseCase,
 } from '../../application/use-cases/arquitectura-project-budget/project-budget.use-cases';
 import { RenderArquitecturaProjectBudgetHtmlUseCase } from '../../application/use-cases/arquitectura-project-budget/render-arquitectura-project-budget-html.use-case';
 import { SyncArquitecturaProjectBudgetFromExecutionUseCase } from '../../application/use-cases/arquitectura-project-budget/sync-budget-from-execution.use-case';
 import {
-  CreateLineItemSupplierPaymentDto,
-  CreateProjectBudgetLineItemDto,
-  CreateProjectBudgetSectionDto,
-  UpdateProjectBudgetLineItemDto,
-  UpdateProjectBudgetSectionDto,
+  CreateBudgetRowsDto,
+  CreateBudgetSupplierPaymentDto,
+  MoveBudgetRowDto,
+  UpdateBudgetHeaderDto,
+  UpdateBudgetRowDto,
 } from '../dtos/arquitectura-project-budget/project-budget.dto';
+
 @ApiTags('Arquitectura — Presupuesto por proyecto')
 @RequiresApplication('arquitectura')
 @Controller('arquitectura-projects')
@@ -64,14 +66,15 @@ export class ArquitecturaProjectBudgetController {
   constructor(
     private readonly getBudgetUc: GetArquitecturaProjectBudgetUseCase,
     private readonly getSettlementUc: GetArquitecturaProjectSettlementUseCase,
-    private readonly createSectionUc: CreateArquitecturaProjectBudgetSectionUseCase,
-    private readonly updateSectionUc: UpdateArquitecturaProjectBudgetSectionUseCase,
-    private readonly deleteSectionUc: DeleteArquitecturaProjectBudgetSectionUseCase,
-    private readonly createLineItemUc: CreateArquitecturaProjectBudgetLineItemUseCase,
-    private readonly updateLineItemUc: UpdateArquitecturaProjectBudgetLineItemUseCase,
-    private readonly deleteLineItemUc: DeleteArquitecturaProjectBudgetLineItemUseCase,
-    private readonly createSupplierPaymentUc: CreateArquitecturaLineItemSupplierPaymentUseCase,
-    private readonly deleteSupplierPaymentUc: DeleteArquitecturaLineItemSupplierPaymentUseCase,
+    private readonly updateHeaderUc: UpdateArquitecturaBudgetHeaderUseCase,
+    private readonly createRowsUc: CreateArquitecturaBudgetRowsUseCase,
+    private readonly updateRowUc: UpdateArquitecturaBudgetRowUseCase,
+    private readonly moveRowUc: MoveArquitecturaBudgetRowUseCase,
+    private readonly deleteRowUc: DeleteArquitecturaBudgetRowUseCase,
+    private readonly createSupplierPaymentUc: CreateArquitecturaBudgetSupplierPaymentUseCase,
+    private readonly deleteSupplierPaymentUc: DeleteArquitecturaBudgetSupplierPaymentUseCase,
+    private readonly activateVersionUc: ActivateArquitecturaBudgetVersionUseCase,
+    private readonly exportExcelUc: ExportArquitecturaProjectBudgetExcelUseCase,
     private readonly renderPdfHtmlUc: RenderArquitecturaProjectBudgetHtmlUseCase,
     private readonly duplicateSnapshotUc: DuplicateArquitecturaProjectBudgetSnapshotUseCase,
     private readonly syncFromExecutionUc: SyncArquitecturaProjectBudgetFromExecutionUseCase,
@@ -84,6 +87,11 @@ export class ArquitecturaProjectBudgetController {
   private parseDate(s: string): Date {
     const d = new Date(s.trim());
     return Number.isNaN(d.getTime()) ? new Date() : d;
+  }
+
+  private optionalDate(s: string | null | undefined): Date | null | undefined {
+    if (s === undefined) return undefined;
+    return s ? this.parseDate(s) : null;
   }
 
   @Get(':projectId/budget/pdf')
@@ -107,7 +115,8 @@ export class ArquitecturaProjectBudgetController {
 
   @Get(':projectId/budget')
   @ApiOperation({
-    summary: 'Presupuesto del proyecto (secciones + partidas + totales)',
+    summary:
+      'Hoja del presupuesto activo (filas en árbol con montos y totales)',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiResponse({ status: 200 })
@@ -175,7 +184,7 @@ export class ArquitecturaProjectBudgetController {
   @ApiQuery({
     name: 'replace',
     required: false,
-    description: 'true = reemplaza secciones existentes',
+    description: 'true = reemplaza las filas existentes',
   })
   @UseInterceptors(FileInterceptor('file'))
   importExcel(
@@ -247,115 +256,132 @@ export class ArquitecturaProjectBudgetController {
     );
   }
 
-  @Post(':projectId/budget/sections')
-  @ApiOperation({ summary: 'Crear sección de presupuesto' })
+  @Get(':projectId/budget/export.xlsx')
+  @ApiOperation({ summary: 'Descargar el presupuesto en Excel' })
+  @ApiProduces(
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
   @ApiQuery({ name: 'applicationSlug', required: false })
-  createSection(
+  async exportExcel(
     @Param('projectId') projectId: string,
-    @Body() dto: CreateProjectBudgetSectionDto,
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Res() res: Response,
+  ) {
+    const { fileName, buffer } = await this.exportExcelUc.execute(
+      projectId,
+      applicationSlug ?? 'arquitectura',
+    );
+    res
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .attachment(fileName)
+      .send(buffer);
+  }
+
+  @Patch(':projectId/budget')
+  @ApiOperation({
+    summary: 'Actualizar cabecera (moneda, márgenes, IGV, columnas)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  updateHeader(
+    @Param('projectId') projectId: string,
+    @Body() dto: UpdateBudgetHeaderDto,
     @Query('applicationSlug') applicationSlug?: string,
   ) {
-    return this.createSectionUc.execute(
+    return this.updateHeaderUc.execute(
       projectId,
+      {
+        ...dto,
+        utilityPct: dto.utilityPct ?? undefined,
+        overheadPct: dto.overheadPct ?? undefined,
+        igvPct: dto.igvPct ?? undefined,
+        issuedAt: this.optionalDate(dto.issuedAt),
+        exchangeRateDate: this.optionalDate(dto.exchangeRateDate),
+      },
+      applicationSlug ?? 'arquitectura',
+    );
+  }
+
+  @Post(':projectId/budget/rows')
+  @ApiOperation({ summary: 'Agregar filas (una o varias pegadas desde Excel)' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  createRows(
+    @Param('projectId') projectId: string,
+    @Body() dto: CreateBudgetRowsDto,
+    @Query('applicationSlug') applicationSlug?: string,
+  ) {
+    return this.createRowsUc.execute(
+      projectId,
+      { parentId: dto.parentId ?? null, afterRowId: dto.afterRowId ?? null },
+      dto.rows,
+      applicationSlug ?? 'arquitectura',
+    );
+  }
+
+  @Patch(':projectId/budget/rows/:rowId')
+  @ApiOperation({ summary: 'Editar celdas de una fila' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  updateRow(
+    @Param('projectId') projectId: string,
+    @Param('rowId') rowId: string,
+    @Body() dto: UpdateBudgetRowDto,
+    @Query('applicationSlug') applicationSlug?: string,
+  ) {
+    return this.updateRowUc.execute(
+      projectId,
+      rowId,
       dto,
       applicationSlug ?? 'arquitectura',
     );
   }
 
-  @Patch(':projectId/budget/sections/:sectionId')
-  @ApiOperation({ summary: 'Actualizar sección' })
+  @Post(':projectId/budget/rows/:rowId/move')
+  @ApiOperation({ summary: 'Mover, reordenar o (des)anidar una fila' })
   @ApiQuery({ name: 'applicationSlug', required: false })
-  updateSection(
+  moveRow(
     @Param('projectId') projectId: string,
-    @Param('sectionId') sectionId: string,
-    @Body() dto: UpdateProjectBudgetSectionDto,
+    @Param('rowId') rowId: string,
+    @Body() dto: MoveBudgetRowDto,
     @Query('applicationSlug') applicationSlug?: string,
   ) {
-    return this.updateSectionUc.execute(
+    return this.moveRowUc.execute(
       projectId,
-      sectionId,
-      dto,
+      rowId,
+      { parentId: dto.parentId ?? null, index: dto.index },
       applicationSlug ?? 'arquitectura',
     );
   }
 
-  @Delete(':projectId/budget/sections/:sectionId')
-  @ApiOperation({ summary: 'Eliminar sección' })
+  @Delete(':projectId/budget/rows/:rowId')
+  @ApiOperation({ summary: 'Eliminar una fila (y las filas que contiene)' })
   @ApiQuery({ name: 'applicationSlug', required: false })
-  deleteSection(
+  deleteRow(
     @Param('projectId') projectId: string,
-    @Param('sectionId') sectionId: string,
+    @Param('rowId') rowId: string,
     @Query('applicationSlug') applicationSlug?: string,
   ) {
-    return this.deleteSectionUc.execute(
+    return this.deleteRowUc.execute(
       projectId,
-      sectionId,
+      rowId,
       applicationSlug ?? 'arquitectura',
     );
   }
 
-  @Post(':projectId/budget/line-items')
-  @ApiOperation({ summary: 'Crear partida' })
-  @ApiQuery({ name: 'applicationSlug', required: false })
-  createLineItem(
-    @Param('projectId') projectId: string,
-    @Body() dto: CreateProjectBudgetLineItemDto,
-    @Query('applicationSlug') applicationSlug?: string,
-  ) {
-    return this.createLineItemUc.execute(
-      projectId,
-      dto,
-      applicationSlug ?? 'arquitectura',
-    );
-  }
-
-  @Patch(':projectId/budget/line-items/:lineItemId')
-  @ApiOperation({ summary: 'Actualizar partida' })
-  @ApiQuery({ name: 'applicationSlug', required: false })
-  updateLineItem(
-    @Param('projectId') projectId: string,
-    @Param('lineItemId') lineItemId: string,
-    @Body() dto: UpdateProjectBudgetLineItemDto,
-    @Query('applicationSlug') applicationSlug?: string,
-  ) {
-    return this.updateLineItemUc.execute(
-      projectId,
-      lineItemId,
-      dto,
-      applicationSlug ?? 'arquitectura',
-    );
-  }
-
-  @Delete(':projectId/budget/line-items/:lineItemId')
-  @ApiOperation({ summary: 'Eliminar partida' })
-  @ApiQuery({ name: 'applicationSlug', required: false })
-  deleteLineItem(
-    @Param('projectId') projectId: string,
-    @Param('lineItemId') lineItemId: string,
-    @Query('applicationSlug') applicationSlug?: string,
-  ) {
-    return this.deleteLineItemUc.execute(
-      projectId,
-      lineItemId,
-      applicationSlug ?? 'arquitectura',
-    );
-  }
-
-  @Post(':projectId/budget/supplier-payments')
-  @ApiOperation({ summary: 'Registrar abono a proveedor por partida' })
+  @Post(':projectId/budget/rows/:rowId/supplier-payments')
+  @ApiOperation({ summary: 'Registrar abono al proveedor de una partida' })
   @ApiQuery({ name: 'applicationSlug', required: false })
   createSupplierPayment(
     @Param('projectId') projectId: string,
-    @Body() dto: CreateLineItemSupplierPaymentDto,
+    @Param('rowId') rowId: string,
+    @Body() dto: CreateBudgetSupplierPaymentDto,
     @Query('applicationSlug') applicationSlug?: string,
   ) {
     return this.createSupplierPaymentUc.execute(
       projectId,
+      rowId,
       {
-        lineItemId: dto.lineItemId,
-        paymentNumber: dto.paymentNumber,
         amount: dto.amount,
         paidAt: this.parseDate(dto.paidAt),
+        note: dto.note,
       },
       applicationSlug ?? 'arquitectura',
     );
@@ -372,6 +398,21 @@ export class ArquitecturaProjectBudgetController {
     return this.deleteSupplierPaymentUc.execute(
       projectId,
       paymentId,
+      applicationSlug ?? 'arquitectura',
+    );
+  }
+
+  @Post(':projectId/budget/versions/:budgetId/activate')
+  @ApiOperation({ summary: 'Volver a una versión anterior del presupuesto' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  activateVersion(
+    @Param('projectId') projectId: string,
+    @Param('budgetId') budgetId: string,
+    @Query('applicationSlug') applicationSlug?: string,
+  ) {
+    return this.activateVersionUc.execute(
+      projectId,
+      budgetId,
       applicationSlug ?? 'arquitectura',
     );
   }

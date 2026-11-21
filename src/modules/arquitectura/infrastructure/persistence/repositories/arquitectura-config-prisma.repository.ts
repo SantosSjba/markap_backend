@@ -128,29 +128,10 @@ export class ArquitecturaConfigPrismaRepository implements ArquitecturaConfigRep
         data: {
           applicationId,
           seriesKey: ARQUITECTURA_PROJECT_SERIES_KEY,
-          prefix: 'ARQ-PRY',
+          prefix: 'INT-PRY',
           lastNumber: projectCount,
         },
       });
     }
-  }
-
-  private formatCode(row: { prefix: string; lastNumber: number }): string {
-    return `${row.prefix}-${String(row.lastNumber).padStart(4, '0')}`;
-  }
-
-  async allocateNextCode(
-    applicationId: string,
-    seriesKey: string,
-  ): Promise<string> {
-    await this.ensureDefaults(applicationId);
-    const row = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.arquitecturaNumberingSeries.update({
-        where: { applicationId_seriesKey: { applicationId, seriesKey } },
-        data: { lastNumber: { increment: 1 } },
-      });
-      return updated;
-    });
-    return this.formatCode(row);
   }
 }

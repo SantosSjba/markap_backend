@@ -5,6 +5,7 @@ import {
   SAMPLE_ARQUITECTURA_RESIDENTIAL_CLIENT,
   seedPrueba,
 } from '../data';
+import { ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES } from '../data/sample-arquitectura';
 import type { SeedDb } from '../types';
 import { seedArquitecturaDemoProjectBudgets } from './demo-arquitectura-project-budget-seed';
 import { createScriptLogger } from '../../../src/shared/infrastructure/logging/script-logger';
@@ -18,7 +19,8 @@ type AdminUser = {
 };
 
 /**
- * Proyectos demo Arquitectura con documentos, pagos, hitos y presupuestos por sección.
+ * Proyectos demo Arquitectura con presupuesto en árbol, documentos, cobros con moneda,
+ * actividad e hitos. Uno en soles (residencial) y uno en dólares (institucional).
  */
 export async function seedArquitecturaProjects(
   prisma: SeedDb,
@@ -206,11 +208,23 @@ export async function seedArquitecturaProjects(
     logger.info({ event: 'seed.progress' }, '   ✅ Asesora comercial exterior');
   }
 
+  const findDistrictId = async (name: string): Promise<string | null> => {
+    const district = await prisma.district.findFirst({
+      where: { name: { equals: name, mode: 'insensitive' } },
+      select: { id: true },
+    });
+    return district?.id ?? null;
+  };
+
   const codeResidential = ARQUITECTURA_DEMO_PROJECT_CODES.residential;
   let projResidential = await prisma.arquitecturaProject.findFirst({
     where: {
       applicationId: arquitecturaAppId,
-      code: codeResidential,
+      OR: [
+        { code: codeResidential },
+        { legacyCode: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+        { code: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+      ],
       deletedAt: null,
     },
   });
@@ -226,6 +240,8 @@ export async function seedArquitecturaProjects(
         status: 'IN_PROGRESS',
         addressLine: 'Calle Los Sauces 245, Urb. La Molina Vieja',
         city: 'Lima',
+        districtId: await findDistrictId('La Molina'),
+        currency: 'PEN',
         interventionLevel: 'II',
         executionTimeNote: '120 DÍAS HÁBILES',
         areaSqm: 220,
@@ -251,7 +267,7 @@ export async function seedArquitecturaProjects(
               fileUrl: null,
             },
             {
-              docType: 'MEMORIA',
+              docType: 'MEMORIA_DESCRIPTIVA',
               title: seedPrueba('Memoria descriptiva estructural'),
               fileUrl: null,
             },
@@ -264,6 +280,7 @@ export async function seedArquitecturaProjects(
               amount: 45000,
               concept: seedPrueba('Anticipo anteproyecto y expediente'),
               paymentType: 'ABONO',
+              currency: 'PEN',
               status: 'PAID',
             },
             {
@@ -271,7 +288,26 @@ export async function seedArquitecturaProjects(
               amount: 62000,
               concept: seedPrueba('Cuota inicio de obra'),
               paymentType: 'ABONO',
+              currency: 'PEN',
               status: 'PAID',
+            },
+          ],
+        },
+        activities: {
+          create: [
+            {
+              activityType: 'NOTE',
+              title: seedPrueba('Reunión de arranque con el cliente'),
+              description: seedPrueba(
+                'Se acordó el programa de ambientes y el nivel de intervención.',
+              ),
+              occurredAt: new Date('2026-02-16T10:00:00Z'),
+            },
+            {
+              activityType: 'STATUS_CHANGE',
+              title: seedPrueba('Estado: Aprobación → Obra'),
+              description: seedPrueba('Licencia de edificación aprobada.'),
+              occurredAt: new Date('2026-03-10T15:30:00Z'),
             },
           ],
         },
@@ -306,7 +342,11 @@ export async function seedArquitecturaProjects(
   let projCommercial = await prisma.arquitecturaProject.findFirst({
     where: {
       applicationId: arquitecturaAppId,
-      code: codeCommercial,
+      OR: [
+        { code: codeCommercial },
+        { legacyCode: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.commercial },
+        { code: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.commercial },
+      ],
       deletedAt: null,
     },
   });
@@ -322,6 +362,9 @@ export async function seedArquitecturaProjects(
         status: 'QUOTE',
         addressLine: 'Av. República de Panamá 3520',
         city: 'Lima',
+        districtId: await findDistrictId('San Isidro'),
+        currency: 'USD',
+        exchangeRate: 3.75,
         interventionLevel: 'I',
         areaSqm: 480,
         levelsCount: 1,
@@ -334,9 +377,9 @@ export async function seedArquitecturaProjects(
         architectSrAgentId: architectSr.id,
         supervisorAgentId: internalAgent.id,
         commercialAgentId: commercial.id,
-        estimatedBudget: 520000,
-        projectedCost: 445000,
-        expectedMargin: 14.4,
+        estimatedBudget: 140000,
+        projectedCost: 119500,
+        expectedMargin: 14.6,
         progressPct: 12,
         documents: {
           create: [
@@ -351,10 +394,24 @@ export async function seedArquitecturaProjects(
           create: [
             {
               paidAt: new Date('2026-06-05'),
-              amount: 35000,
+              amount: 9500,
               concept: seedPrueba('Honorarios fase anteproyecto'),
               paymentType: 'ABONO',
+              currency: 'USD',
+              exchangeRate: 3.72,
               status: 'PAID',
+            },
+          ],
+        },
+        activities: {
+          create: [
+            {
+              activityType: 'MEETING',
+              title: seedPrueba('Presentación de anteproyecto a gerencia'),
+              description: seedPrueba(
+                'Se revisó la distribución de consultorios y el flujo de pacientes.',
+              ),
+              occurredAt: new Date('2026-06-12T14:00:00Z'),
             },
           ],
         },

@@ -4,6 +4,7 @@ import {
   ARQUITECTURA_DEMO_PROJECT_CODES,
   seedPrueba,
 } from '../data';
+import { ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES } from '../data/sample-arquitectura';
 import type { SeedDb } from '../types';
 import { createScriptLogger } from '../../../src/shared/infrastructure/logging/script-logger';
 const logger = createScriptLogger('Script:demo-arquitectura-execution');
@@ -27,14 +28,18 @@ export async function seedArquitecturaExecution(
   const proj = await prisma.arquitecturaProject.findFirst({
     where: {
       applicationId: arquitecturaAppId,
-      code: ARQUITECTURA_DEMO_PROJECT_CODES.residential,
+      OR: [
+        { code: ARQUITECTURA_DEMO_PROJECT_CODES.residential },
+        { legacyCode: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+        { code: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+      ],
       deletedAt: null,
     },
   });
   if (!proj) {
     logger.info(
       { event: 'seed.progress' },
-      '\n⚠️  Proyecto demo ARQ-REM-LIM-001 no encontrado — omitiendo ejecución',
+      '\n⚠️  Proyecto demo residencial no encontrado — omitiendo ejecución',
     );
     return;
   }

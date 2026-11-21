@@ -5,10 +5,10 @@ import {
   primitiveText,
 } from '../../../../../shared/presentation/validation/input-schemas';
 
-import {
-  ARQUITECTURA_PROJECT_STATUS_CODES,
-  ARQUITECTURA_PROJECT_TYPES,
-} from '../../../domain/constants/arquitectura-project-stages.constants';
+import { ARQUITECTURA_PROJECT_TYPE_CODES } from '../../../domain/constants/arquitectura-project-types.constants';
+import { ARQUITECTURA_PROJECT_STATUS_CODES } from '../../../domain/constants/arquitectura-project-stages.constants';
+
+const PROJECT_TYPES = ARQUITECTURA_PROJECT_TYPE_CODES;
 
 const PROJECT_STATUSES = [...ARQUITECTURA_PROJECT_STATUS_CODES] as const;
 
@@ -21,14 +21,12 @@ export class CreateArquitecturaProjectDto {
         z.string({ error: 'El campo «aplicación» debe ser un texto.' }),
       )
       .nullish(),
-    code: z
-      .preprocess(
-        primitiveText,
-        z
-          .string({ error: 'El campo «código» debe ser un texto.' })
-          .max(80, { error: 'El campo «código» es demasiado largo.' }),
-      )
-      .nullish(),
+    code: z.preprocess(
+      primitiveText,
+      z
+        .string({ error: 'El campo «código» debe ser un texto.' })
+        .max(80, { error: 'El campo «código» es demasiado largo.' }),
+    ),
     name: z.preprocess(
       primitiveText,
       z
@@ -38,7 +36,7 @@ export class CreateArquitecturaProjectDto {
     clientId: z
       .string({ error: 'El campo «cliente» no es válido.' })
       .uuid({ error: 'El campo «cliente» no es válido.' }),
-    projectType: z.enum([...ARQUITECTURA_PROJECT_TYPES], {
+    projectType: z.enum([...PROJECT_TYPES], {
       error: 'El campo «projectType» no es una opción permitida.',
     }),
     status: z.enum([...PROJECT_STATUSES], {
@@ -63,7 +61,7 @@ export class CreateArquitecturaProjectDto {
     currency: z
       .preprocess(
         primitiveText,
-        z.enum(['PEN', 'USD'], {
+        z.enum(['PEN', 'USD', 'EUR'], {
           error: 'El campo «moneda» no es una opción permitida.',
         }),
       )
@@ -81,6 +79,23 @@ export class CreateArquitecturaProjectDto {
       .min(0, {
         error: 'El campo «defaultIgvPct» es menor que el mínimo permitido.',
       })
+      .nullish(),
+    defaultOverheadPct: z
+      .number({
+        error: 'El campo «gastos generales %» debe ser un número válido.',
+      })
+      .min(0, {
+        error:
+          'El campo «gastos generales %» es menor que el mínimo permitido.',
+      })
+      .nullish(),
+    exchangeRate: z
+      .number({ error: 'El campo «tipo de cambio» debe ser un número válido.' })
+      .positive({ error: 'El campo «tipo de cambio» debe ser mayor que cero.' })
+      .nullish(),
+    districtId: z
+      .string({ error: 'El campo «distrito» no es válido.' })
+      .max(40, { error: 'El campo «distrito» no es válido.' })
       .nullish(),
     areaSqm: z
       .number({ error: 'El campo «área (m²)» debe ser un número válido.' })
@@ -153,12 +168,11 @@ export class CreateArquitecturaProjectDto {
   })
   applicationSlug?: string;
 
-  @ApiPropertyOptional({
-    description:
-      'Código único del proyecto; si se omite se asigna desde numeración ARQ-PRY',
-    example: 'ARQ-PRY-0001',
+  @ApiProperty({
+    description: 'Código único del proyecto',
+    example: 'INT-PRY-001',
   })
-  code?: string;
+  code: string;
 
   @ApiProperty()
   name: string;
@@ -166,8 +180,8 @@ export class CreateArquitecturaProjectDto {
   @ApiProperty({ description: 'Cliente arquitectura (RESIDENTIAL/CORPORATE)' })
   clientId: string;
 
-  @ApiProperty({ enum: ARQUITECTURA_PROJECT_TYPES })
-  projectType: (typeof ARQUITECTURA_PROJECT_TYPES)[number];
+  @ApiProperty({ enum: PROJECT_TYPES })
+  projectType: (typeof PROJECT_TYPES)[number];
 
   @ApiProperty({ enum: PROJECT_STATUSES })
   status: (typeof PROJECT_STATUSES)[number];
@@ -187,7 +201,7 @@ export class CreateArquitecturaProjectDto {
   @ApiPropertyOptional({ example: '30 DÍAS HÁBILES' })
   executionTimeNote?: string | null;
 
-  @ApiPropertyOptional({ enum: ['PEN', 'USD'], default: 'PEN' })
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'], default: 'PEN' })
   currency?: string;
 
   @ApiPropertyOptional({ description: 'Utilidad por defecto %', example: 20 })
@@ -195,6 +209,21 @@ export class CreateArquitecturaProjectDto {
 
   @ApiPropertyOptional({ description: 'IGV por defecto %', example: 18 })
   defaultIgvPct?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Gastos generales por defecto %',
+    example: 1,
+  })
+  defaultOverheadPct?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Tipo de cambio de referencia a soles',
+    example: 3.5,
+  })
+  exchangeRate?: number | null;
+
+  @ApiPropertyOptional({ description: 'Distrito del ubigeo' })
+  districtId?: string | null;
 
   @ApiPropertyOptional()
   areaSqm?: number | null;

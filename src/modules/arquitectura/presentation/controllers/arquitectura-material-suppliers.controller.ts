@@ -31,6 +31,7 @@ import {
   RecordArquitecturaMaterialPurchaseUseCase,
   UnlinkArquitecturaSupplierCatalogMaterialUseCase,
   UpdateArquitecturaMaterialSupplierUseCase,
+  GetArquitecturaMaterialSupplierStatsUseCase,
 } from '../../application/use-cases/arquitectura-material-suppliers/arquitectura-material-suppliers.use-cases';
 import { CreateArquitecturaMaterialSupplierDto } from '../dtos/arquitectura-material-suppliers/create-material-supplier.dto';
 import { LinkSupplierCatalogMaterialDto } from '../dtos/arquitectura-material-suppliers/link-supplier-catalog.dto';
@@ -52,6 +53,7 @@ export class ArquitecturaMaterialSuppliersController {
     private readonly linkUc: LinkArquitecturaSupplierCatalogMaterialUseCase,
     private readonly unlinkUc: UnlinkArquitecturaSupplierCatalogMaterialUseCase,
     private readonly purchaseUc: RecordArquitecturaMaterialPurchaseUseCase,
+    private readonly statsUc: GetArquitecturaMaterialSupplierStatsUseCase,
   ) {}
 
   @Get()
@@ -72,6 +74,13 @@ export class ArquitecturaMaterialSuppliersController {
       limit: Math.min(100, Math.max(1, parseIntegerQuery(limit, 20, 1, 100))),
       search: search?.trim() || undefined,
     });
+  }
+
+  @Get('stats')
+  @ApiOperation({ summary: 'Indicadores de proveedores' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  async stats(@Query('applicationSlug') applicationSlug?: string) {
+    return this.statsUc.execute(applicationSlug ?? 'arquitectura');
   }
 
   @Post()
@@ -168,6 +177,7 @@ export class ArquitecturaMaterialSuppliersController {
         purchasedAt,
         quantity: dto.quantity,
         unitPrice: dto.unitPrice,
+        currency: dto.currency ?? 'PEN',
         invoiceRef: dto.invoiceRef ?? null,
         notes: dto.notes ?? null,
       },

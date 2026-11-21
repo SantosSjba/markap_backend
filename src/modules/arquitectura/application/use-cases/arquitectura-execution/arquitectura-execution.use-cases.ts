@@ -7,15 +7,19 @@ import {
 import { BusinessReferencePort } from '../../../../../shared/application/ports/business-reference.port';
 import {
   ARQUITECTURA_EXECUTION_REPOSITORY,
-  type ArquitecturaExecutionRepository,
   type CreateArquitecturaExecutionActualCostPayload,
   type CreateArquitecturaExecutionEvidencePayload,
   type CreateArquitecturaExecutionIncidentPayload,
+  type CreateArquitecturaExecutionMilestonePayload,
   type CreateArquitecturaExecutionTaskPayload,
+  type ArquitecturaExecutionRepository,
   type UpdateArquitecturaExecutionIncidentPayload,
+  type UpdateArquitecturaExecutionMilestonePayload,
   type UpdateArquitecturaExecutionTaskPayload,
 } from '../../../domain/repositories/arquitectura-execution.repository';
+
 import { UpdateArquitecturaProjectUseCase } from '../arquitectura-projects/update-arquitectura-project.use-case';
+
 const SLUG_DFLT = 'arquitectura';
 
 const PHASES = ['DESIGN', 'PURCHASES', 'PRODUCTION', 'INSTALLATION'] as const;
@@ -323,5 +327,64 @@ export class PatchArquitecturaExecutionProgressUseCase {
     return this.updateProject.execute(projectId, applicationSlug ?? SLUG_DFLT, {
       progressPct,
     });
+  }
+}
+
+@Injectable()
+export class CreateArquitecturaExecutionMilestoneUseCase {
+  constructor(
+    @Inject(ARQUITECTURA_EXECUTION_REPOSITORY)
+    private readonly repo: ArquitecturaExecutionRepository,
+  ) {}
+
+  async execute(
+    projectId: string,
+    applicationSlug: string | undefined,
+    payload: CreateArquitecturaExecutionMilestonePayload,
+  ) {
+    await assertProject(this.repo, projectId, applicationSlug);
+    return this.repo.createMilestone(projectId, payload);
+  }
+}
+
+@Injectable()
+export class UpdateArquitecturaExecutionMilestoneUseCase {
+  constructor(
+    @Inject(ARQUITECTURA_EXECUTION_REPOSITORY)
+    private readonly repo: ArquitecturaExecutionRepository,
+  ) {}
+
+  async execute(
+    projectId: string,
+    milestoneId: string,
+    applicationSlug: string | undefined,
+    payload: UpdateArquitecturaExecutionMilestonePayload,
+  ) {
+    await assertProject(this.repo, projectId, applicationSlug);
+    const row = await this.repo.updateMilestone(
+      projectId,
+      milestoneId,
+      payload,
+    );
+    if (!row) throw new NotFoundException('Hito no encontrado');
+    return row;
+  }
+}
+
+@Injectable()
+export class DeleteArquitecturaExecutionMilestoneUseCase {
+  constructor(
+    @Inject(ARQUITECTURA_EXECUTION_REPOSITORY)
+    private readonly repo: ArquitecturaExecutionRepository,
+  ) {}
+
+  async execute(
+    projectId: string,
+    milestoneId: string,
+    applicationSlug: string | undefined,
+  ) {
+    await assertProject(this.repo, projectId, applicationSlug);
+    const ok = await this.repo.deleteMilestone(projectId, milestoneId);
+    if (!ok) throw new NotFoundException('Hito no encontrado');
   }
 }

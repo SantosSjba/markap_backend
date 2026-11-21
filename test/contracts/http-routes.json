@@ -2,7 +2,7 @@
   {
     "controller": "ArquitecturaCalendarController",
     "classDecorators": [
-      "ApiTags('arquitectura — Calendario')",
+      "ApiTags('Arquitectura — Cronograma')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-calendar')",
       "UseGuards(JwtAuthGuard)",
@@ -11,7 +11,7 @@
     "method": "feed",
     "decorators": [
       "Get('feed')",
-      "ApiOperation({\n    summary:\n      'Agenda unificada: eventos manuales + vencimientos de cobranzas programados',\n  })",
+      "ApiOperation({\n    summary:\n      'Agenda unificada: eventos manuales + hitos + tareas de ejecución + vencimientos de cobranzas programados',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'from', required: true, example: '2026-05-01' })",
       "ApiQuery({ name: 'to', required: true, example: '2026-05-31' })",
@@ -22,7 +22,7 @@
   {
     "controller": "ArquitecturaCalendarController",
     "classDecorators": [
-      "ApiTags('arquitectura — Calendario')",
+      "ApiTags('Arquitectura — Cronograma')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-calendar')",
       "UseGuards(JwtAuthGuard)",
@@ -31,13 +31,13 @@
     "method": "create",
     "decorators": [
       "Post('events')",
-      "ApiOperation({\n    summary:\n      'Crear reunion, visita, visita de obra, fecha limite o bloque de equipo',\n  })"
+      "ApiOperation({\n    summary:\n      'Crear reunión, visita, instalación agendada, fecha límite o bloque de equipo',\n  })"
     ]
   },
   {
     "controller": "ArquitecturaCalendarController",
     "classDecorators": [
-      "ApiTags('arquitectura — Calendario')",
+      "ApiTags('Arquitectura — Cronograma')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-calendar')",
       "UseGuards(JwtAuthGuard)",
@@ -52,7 +52,7 @@
   {
     "controller": "ArquitecturaCalendarController",
     "classDecorators": [
-      "ApiTags('arquitectura — Calendario')",
+      "ApiTags('Arquitectura — Cronograma')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-calendar')",
       "UseGuards(JwtAuthGuard)",
@@ -82,7 +82,24 @@
       "ApiQuery({ name: 'page', required: false })",
       "ApiQuery({ name: 'limit', required: false })",
       "ApiQuery({ name: 'search', required: false })",
-      "ApiQuery({ name: 'category', required: false })"
+      "ApiQuery({ name: 'category', required: false })",
+      "ApiQuery({ name: 'stock', required: false, description: 'OUT = sin stock' })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaCatalogMaterialsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Materiales (catálogo)')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-catalog-materials')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({ summary: 'Indicadores del catálogo de materiales' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
   {
@@ -211,14 +228,14 @@
     "method": "patchNumbering",
     "decorators": [
       "Patch('numbering/arquitectura-project')",
-      "ApiOperation({\n    summary:\n      'Ajustar prefijo y/o último correlativo de códigos de proyecto (ARQ-PRY-####)',\n  })",
+      "ApiOperation({\n    summary:\n      'Ajustar prefijo y/o último correlativo de códigos de proyecto (INT-PRY-####)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
   {
     "controller": "ArquitecturaDocumentsController",
     "classDecorators": [
-      "ApiTags('Arquitectura - Documentos')",
+      "ApiTags('Arquitectura — Documentos')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-documents')",
       "UseGuards(JwtAuthGuard)",
@@ -229,7 +246,7 @@
       "Get()",
       "ApiOperation({ summary: 'Listar documentos por tipo y aplicación' })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'docType', required: true })",
+      "ApiQuery({\n    name: 'docType',\n    required: false,\n    description: 'Sin valor = todos los tipos',\n  })",
       "ApiQuery({ name: 'page', required: false })",
       "ApiQuery({ name: 'limit', required: false })",
       "ApiQuery({ name: 'search', required: false })",
@@ -240,7 +257,24 @@
   {
     "controller": "ArquitecturaDocumentsController",
     "classDecorators": [
-      "ApiTags('Arquitectura - Documentos')",
+      "ApiTags('Arquitectura — Documentos')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({ summary: 'Cantidad de documentos por tipo' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'projectId', required: false })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaDocumentsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Documentos')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-documents')",
       "UseGuards(JwtAuthGuard)",
@@ -258,7 +292,7 @@
   {
     "controller": "ArquitecturaDocumentsController",
     "classDecorators": [
-      "ApiTags('Arquitectura - Documentos')",
+      "ApiTags('Arquitectura — Documentos')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-documents')",
       "UseGuards(JwtAuthGuard)",
@@ -273,7 +307,7 @@
   {
     "controller": "ArquitecturaDocumentsController",
     "classDecorators": [
-      "ApiTags('Arquitectura - Documentos')",
+      "ApiTags('Arquitectura — Documentos')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-documents')",
       "UseGuards(JwtAuthGuard)",
@@ -288,7 +322,7 @@
   {
     "controller": "ArquitecturaDocumentsController",
     "classDecorators": [
-      "ApiTags('Arquitectura - Documentos')",
+      "ApiTags('Arquitectura — Documentos')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-documents')",
       "UseGuards(JwtAuthGuard)",
@@ -305,7 +339,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -322,7 +356,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -337,7 +371,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -352,7 +386,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -367,7 +401,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -384,7 +418,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -402,7 +436,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -417,7 +451,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -433,7 +467,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -448,7 +482,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -463,7 +497,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -478,7 +512,7 @@
   {
     "controller": "ArquitecturaExecutionController",
     "classDecorators": [
-      "ApiTags('Interiorismo — Ejecución')",
+      "ApiTags('Arquitectura — Ejecución')",
       "RequiresApplication('arquitectura')",
       "Controller('arquitectura-execution')",
       "UseGuards(JwtAuthGuard)",
@@ -487,6 +521,52 @@
     "method": "deleteActualCost",
     "decorators": [
       "Delete('projects/:projectId/actual-costs/:costId')",
+      "HttpCode(HttpStatus.NO_CONTENT)",
+      "ApiResponse({ status: 204 })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaExecutionController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Ejecución')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-execution')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "createMilestone",
+    "decorators": [
+      "Post('projects/:projectId/milestones')",
+      "ApiOperation({ summary: 'Crear hito del cronograma' })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaExecutionController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Ejecución')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-execution')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateMilestone",
+    "decorators": [
+      "Patch('projects/:projectId/milestones/:milestoneId')",
+      "ApiOperation({ summary: 'Editar, cumplir o reabrir un hito' })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaExecutionController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Ejecución')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-execution')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteMilestone",
+    "decorators": [
+      "Delete('projects/:projectId/milestones/:milestoneId')",
       "HttpCode(HttpStatus.NO_CONTENT)",
       "ApiResponse({ status: 204 })"
     ]
@@ -616,6 +696,22 @@
       "ApiQuery({ name: 'page', required: false })",
       "ApiQuery({ name: 'limit', required: false })",
       "ApiQuery({ name: 'search', required: false })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaMaterialSuppliersController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Materiales (proveedores)')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-material-suppliers')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({ summary: 'Indicadores de proveedores' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
   {
@@ -758,7 +854,7 @@
     "method": "getBudget",
     "decorators": [
       "Get(':projectId/budget')",
-      "ApiOperation({\n    summary: 'Presupuesto del proyecto (secciones + partidas + totales)',\n  })",
+      "ApiOperation({\n    summary:\n      'Hoja del presupuesto activo (filas en árbol con montos y totales)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiResponse({ status: 200 })"
     ]
@@ -828,7 +924,7 @@
       "Post(':projectId/budget/import-excel')",
       "ApiOperation({ summary: 'Importar presupuesto desde Excel (.xlsx)' })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({\n    name: 'replace',\n    required: false,\n    description: 'true = reemplaza secciones existentes',\n  })",
+      "ApiQuery({\n    name: 'replace',\n    required: false,\n    description: 'true = reemplaza las filas existentes',\n  })",
       "UseInterceptors(FileInterceptor('file'))"
     ]
   },
@@ -891,10 +987,11 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "createSection",
+    "method": "exportExcel",
     "decorators": [
-      "Post(':projectId/budget/sections')",
-      "ApiOperation({ summary: 'Crear sección de presupuesto' })",
+      "Get(':projectId/budget/export.xlsx')",
+      "ApiOperation({ summary: 'Descargar el presupuesto en Excel' })",
+      "ApiProduces(\n    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',\n  )",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -907,10 +1004,10 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "updateSection",
+    "method": "updateHeader",
     "decorators": [
-      "Patch(':projectId/budget/sections/:sectionId')",
-      "ApiOperation({ summary: 'Actualizar sección' })",
+      "Patch(':projectId/budget')",
+      "ApiOperation({\n    summary: 'Actualizar cabecera (moneda, márgenes, IGV, columnas)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -923,10 +1020,10 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "deleteSection",
+    "method": "createRows",
     "decorators": [
-      "Delete(':projectId/budget/sections/:sectionId')",
-      "ApiOperation({ summary: 'Eliminar sección' })",
+      "Post(':projectId/budget/rows')",
+      "ApiOperation({ summary: 'Agregar filas (una o varias pegadas desde Excel)' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -939,10 +1036,10 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "createLineItem",
+    "method": "updateRow",
     "decorators": [
-      "Post(':projectId/budget/line-items')",
-      "ApiOperation({ summary: 'Crear partida' })",
+      "Patch(':projectId/budget/rows/:rowId')",
+      "ApiOperation({ summary: 'Editar celdas de una fila' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -955,10 +1052,10 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "updateLineItem",
+    "method": "moveRow",
     "decorators": [
-      "Patch(':projectId/budget/line-items/:lineItemId')",
-      "ApiOperation({ summary: 'Actualizar partida' })",
+      "Post(':projectId/budget/rows/:rowId/move')",
+      "ApiOperation({ summary: 'Mover, reordenar o (des)anidar una fila' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -971,10 +1068,10 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "deleteLineItem",
+    "method": "deleteRow",
     "decorators": [
-      "Delete(':projectId/budget/line-items/:lineItemId')",
-      "ApiOperation({ summary: 'Eliminar partida' })",
+      "Delete(':projectId/budget/rows/:rowId')",
+      "ApiOperation({ summary: 'Eliminar una fila (y las filas que contiene)' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -989,8 +1086,8 @@
     ],
     "method": "createSupplierPayment",
     "decorators": [
-      "Post(':projectId/budget/supplier-payments')",
-      "ApiOperation({ summary: 'Registrar abono a proveedor por partida' })",
+      "Post(':projectId/budget/rows/:rowId/supplier-payments')",
+      "ApiOperation({ summary: 'Registrar abono al proveedor de una partida' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1007,6 +1104,22 @@
     "decorators": [
       "Delete(':projectId/budget/supplier-payments/:paymentId')",
       "ApiOperation({ summary: 'Eliminar abono a proveedor' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaProjectBudgetController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Presupuesto por proyecto')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-projects')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "activateVersion",
+    "decorators": [
+      "Post(':projectId/budget/versions/:budgetId/activate')",
+      "ApiOperation({ summary: 'Volver a una versión anterior del presupuesto' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1028,8 +1141,10 @@
       "ApiQuery({ name: 'limit', required: false })",
       "ApiQuery({ name: 'search', required: false })",
       "ApiQuery({ name: 'status', required: false })",
-      "ApiQuery({\n    name: 'inProgressOnly',\n    required: false,\n    description: 'true = APPROVED, IN_PROGRESS (en ejecución)',\n  })",
+      "ApiQuery({\n    name: 'inProgressOnly',\n    required: false,\n    description:\n      'true = DESIGN, QUOTE, APPROVED, IN_PROGRESS (proyectos activos)',\n  })",
       "ApiQuery({\n    name: 'clientId',\n    required: false,\n    description: 'Filtrar proyectos por cliente',\n  })",
+      "ApiQuery({ name: 'projectType', required: false })",
+      "ApiQuery({\n    name: 'agentId',\n    required: false,\n    description: 'Proyectos donde el agente es responsable (cualquier rol)',\n  })",
       "ApiResponse({ status: 200 })"
     ]
   },
@@ -1042,17 +1157,46 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "listBudgetSummaries",
+    "method": "stats",
     "decorators": [
-      "Get('budget-summaries')",
-      "ApiOperation({\n    summary:\n      'Listado transversal de proyectos con resumen de presupuesto (hub)',\n  })",
+      "Get('stats')",
+      "ApiOperation({ summary: 'Indicadores del listado de proyectos' })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'page', required: false })",
-      "ApiQuery({ name: 'limit', required: false })",
-      "ApiQuery({ name: 'search', required: false })",
-      "ApiQuery({ name: 'status', required: false })",
-      "ApiQuery({ name: 'clientId', required: false })",
-      "ApiQuery({\n    name: 'onlyWithBudget',\n    required: false,\n    description:\n      'true = solo proyectos con al menos una sección de presupuesto',\n  })",
+      "ApiResponse({ status: 200 })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaProjectsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Proyectos')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-projects')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "clientsSummary",
+    "decorators": [
+      "Get('clients/summary')",
+      "ApiOperation({ summary: 'Proyectos por cliente (total y activos)' })",
+      "ApiQuery({\n    name: 'clientIds',\n    required: true,\n    description: 'ids separados por coma',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiResponse({ status: 200 })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaProjectsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Proyectos')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-projects')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "clientPayments",
+    "decorators": [
+      "Get('clients/:clientId/payments')",
+      "ApiOperation({ summary: 'Cobros de un cliente en todos sus proyectos' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiResponse({ status: 200 })"
     ]
   },
@@ -1098,6 +1242,40 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "createActivity",
+    "decorators": [
+      "Post(':id/activities')",
+      "ApiOperation({\n    summary: 'Registrar actividad (nota, reunión, tarea u otra)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiResponse({ status: 201, description: 'Proyecto con la actividad nueva' })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaProjectsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Proyectos')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-projects')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteActivity",
+    "decorators": [
+      "Delete(':id/activities/:activityId')",
+      "ApiOperation({ summary: 'Eliminar actividad registrada a mano' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiResponse({ status: 200, description: 'Proyecto sin la actividad' })"
+    ]
+  },
+  {
+    "controller": "ArquitecturaProjectsController",
+    "classDecorators": [
+      "ApiTags('Arquitectura — Proyectos')",
+      "RequiresApplication('arquitectura')",
+      "Controller('arquitectura-projects')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "update",
     "decorators": [
       "Patch(':id')",
@@ -1118,10 +1296,10 @@
     "method": "dashboard",
     "decorators": [
       "Get('dashboard')",
-      "ApiOperation({\n    summary:\n      'Dashboard consolidado (ventas/cobranzas, conversión, rentabilidad, productividad, costos, KPIs)',\n  })",
+      "ApiOperation({\n    summary:\n      'Dashboard y reportes de proyectos, cobranzas y proveedores por moneda',\n  })",
       "ApiQuery({\n    name: 'applicationSlug',\n    required: false,\n    description: 'Por defecto arquitectura',\n  })",
-      "ApiQuery({\n    name: 'startDate',\n    required: false,\n    description: 'YYYY-MM-DD (UTC)',\n  })",
-      "ApiQuery({\n    name: 'endDate',\n    required: false,\n    description: 'YYYY-MM-DD (UTC)',\n  })"
+      "ApiQuery({\n    name: 'startDate',\n    required: false,\n    description: 'YYYY-MM-DD (hora de Lima)',\n  })",
+      "ApiQuery({\n    name: 'endDate',\n    required: false,\n    description: 'YYYY-MM-DD (hora de Lima)',\n  })"
     ]
   },
   {

@@ -3,6 +3,7 @@ import { mapBudgetAttachment } from '../../../../../shared/application/dtos/budg
 import { FileStoragePort } from '../../../../../shared/application/ports/file-storage.port';
 import type { ArquitecturaProjectBudgetRepository } from '../../../domain/repositories/arquitectura-project-budget.repository';
 import { ARQUITECTURA_PROJECT_BUDGET_REPOSITORY } from '../../../domain/repositories/arquitectura-project-budget.repository';
+
 const MODULE = 'arquitectura-budget';
 const ENTITY_TYPE = 'arquitectura_project';
 
@@ -48,7 +49,7 @@ export class UploadArquitecturaProjectBudgetAttachmentUseCase {
   ) {
     await this.repo.assertProjectExists(projectId, applicationSlug);
     if (payload.lineItemId) {
-      await this.repo.assertLineItemBelongsToProject(
+      await this.repo.assertRowBelongsToProject(
         projectId,
         payload.lineItemId,
         applicationSlug,

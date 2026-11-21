@@ -3,6 +3,7 @@ import {
   ARQUITECTURA_DEMO_PROJECT_CODES,
   seedPrueba,
 } from '../data';
+import { ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES } from '../data/sample-arquitectura';
 import type { SeedDb } from '../types';
 import { createScriptLogger } from '../../../src/shared/infrastructure/logging/script-logger';
 const logger = createScriptLogger('Script:demo-arquitectura-calendar');
@@ -26,14 +27,18 @@ export async function seedArquitecturaCalendar(
   const proj = await prisma.arquitecturaProject.findFirst({
     where: {
       applicationId: arquitecturaAppId,
-      code: ARQUITECTURA_DEMO_PROJECT_CODES.residential,
+      OR: [
+        { code: ARQUITECTURA_DEMO_PROJECT_CODES.residential },
+        { legacyCode: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+        { code: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+      ],
       deletedAt: null,
     },
   });
   if (!proj) {
     logger.info(
       { event: 'seed.progress' },
-      '\n⚠️  Proyecto demo no encontrado — omitiendo calendario arquitectura',
+      '\n⚠️  Proyecto demo no encontrado — omitiendo cronograma',
     );
     return;
   }
@@ -44,14 +49,14 @@ export async function seedArquitecturaCalendar(
   if (n > 0) {
     logger.info(
       { event: 'seed.progress' },
-      '\n📅 Calendario arquitectura demo ya tiene eventos — omitiendo',
+      '\n📅 Cronograma de arquitectura demo ya tiene eventos — omitiendo',
     );
     return;
   }
 
   logger.info(
     { event: 'seed.progress' },
-    '\n📅 Sembrando eventos de calendario arquitectura…',
+    '\n📅 Sembrando eventos del cronograma de arquitectura…',
   );
 
   const designer = proj.designerAgentId
@@ -121,6 +126,6 @@ export async function seedArquitecturaCalendar(
 
   logger.info(
     { event: 'seed.progress' },
-    '   ✅ Calendario arquitectura demo listo',
+    '   ✅ Cronograma de arquitectura demo listo',
   );
 }

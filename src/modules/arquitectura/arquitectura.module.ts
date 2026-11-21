@@ -15,6 +15,7 @@ import {
   GetArquitecturaCatalogMaterialByIdUseCase,
   ListArquitecturaCatalogMaterialsUseCase,
   UpdateArquitecturaCatalogMaterialUseCase,
+  GetArquitecturaCatalogMaterialStatsUseCase,
 } from './application/use-cases/arquitectura-catalog-materials/arquitectura-catalog-materials.use-cases';
 import {
   CreateArquitecturaExecutionActualCostUseCase,
@@ -22,6 +23,9 @@ import {
   CreateArquitecturaExecutionIncidentUseCase,
   CreateArquitecturaExecutionTaskUseCase,
   DeleteArquitecturaExecutionActualCostUseCase,
+  CreateArquitecturaExecutionMilestoneUseCase,
+  UpdateArquitecturaExecutionMilestoneUseCase,
+  DeleteArquitecturaExecutionMilestoneUseCase,
   DeleteArquitecturaExecutionEvidenceUseCase,
   DeleteArquitecturaExecutionTaskUseCase,
   GetArquitecturaExecutionOverviewUseCase,
@@ -47,6 +51,7 @@ import {
   RecordArquitecturaMaterialPurchaseUseCase,
   UnlinkArquitecturaSupplierCatalogMaterialUseCase,
   UpdateArquitecturaMaterialSupplierUseCase,
+  GetArquitecturaMaterialSupplierStatsUseCase,
 } from './application/use-cases/arquitectura-material-suppliers/arquitectura-material-suppliers.use-cases';
 import {
   DeleteArquitecturaProjectBudgetAttachmentUseCase,
@@ -55,29 +60,41 @@ import {
 } from './application/use-cases/arquitectura-project-budget/budget-attachments.use-case';
 import { DuplicateArquitecturaProjectBudgetSnapshotUseCase } from './application/use-cases/arquitectura-project-budget/duplicate-budget-snapshot.use-case';
 import { ImportArquitecturaProjectBudgetFromExcelUseCase } from './application/use-cases/arquitectura-project-budget/import-budget-from-excel.use-case';
-import { ListArquitecturaProjectBudgetSummariesUseCase } from './application/use-cases/arquitectura-project-budget/list-budget-summaries.use-case';
 import {
-  CreateArquitecturaLineItemSupplierPaymentUseCase,
-  CreateArquitecturaProjectBudgetLineItemUseCase,
-  CreateArquitecturaProjectBudgetSectionUseCase,
-  DeleteArquitecturaLineItemSupplierPaymentUseCase,
-  DeleteArquitecturaProjectBudgetLineItemUseCase,
-  DeleteArquitecturaProjectBudgetSectionUseCase,
+  ActivateArquitecturaBudgetVersionUseCase,
+  CreateArquitecturaBudgetRowsUseCase,
+  CreateArquitecturaBudgetSupplierPaymentUseCase,
+  DeleteArquitecturaBudgetRowUseCase,
+  DeleteArquitecturaBudgetSupplierPaymentUseCase,
   GetArquitecturaProjectBudgetUseCase,
   GetArquitecturaProjectSettlementUseCase,
-  UpdateArquitecturaProjectBudgetLineItemUseCase,
-  UpdateArquitecturaProjectBudgetSectionUseCase,
+  MoveArquitecturaBudgetRowUseCase,
+  UpdateArquitecturaBudgetHeaderUseCase,
+  UpdateArquitecturaBudgetRowUseCase,
 } from './application/use-cases/arquitectura-project-budget/project-budget.use-cases';
+import { ExportArquitecturaProjectBudgetExcelUseCase } from './application/use-cases/arquitectura-project-budget/export-budget-excel.use-case';
+import { ArquitecturaBudgetSpreadsheetPort } from './application/ports/arquitectura-budget-spreadsheet.port';
+import { ArquitecturaBudgetSpreadsheetAdapter } from './infrastructure/spreadsheets/arquitectura-budget-spreadsheet.adapter';
 import { RenderArquitecturaProjectBudgetHtmlUseCase } from './application/use-cases/arquitectura-project-budget/render-arquitectura-project-budget-html.use-case';
 import { SyncArquitecturaProjectBudgetFromExecutionUseCase } from './application/use-cases/arquitectura-project-budget/sync-budget-from-execution.use-case';
 import { CreateArquitecturaProjectDocumentUseCase } from './application/use-cases/arquitectura-project-documents/create-arquitectura-project-document.use-case';
 import { DeleteArquitecturaProjectDocumentUseCase } from './application/use-cases/arquitectura-project-documents/delete-arquitectura-project-document.use-case';
+import { GetArquitecturaProjectDocumentStatsUseCase } from './application/use-cases/arquitectura-project-documents/get-arquitectura-project-document-stats.use-case';
 import { ListArquitecturaProjectDocumentsUseCase } from './application/use-cases/arquitectura-project-documents/list-arquitectura-project-documents.use-case';
 import { UpdateArquitecturaProjectDocumentUseCase } from './application/use-cases/arquitectura-project-documents/update-arquitectura-project-document.use-case';
 import { CreateArquitecturaProjectUseCase } from './application/use-cases/arquitectura-projects/create-arquitectura-project.use-case';
 import { GetArquitecturaProjectByIdUseCase } from './application/use-cases/arquitectura-projects/get-arquitectura-project-by-id.use-case';
 import { ListArquitecturaProjectsUseCase } from './application/use-cases/arquitectura-projects/list-arquitectura-projects.use-case';
 import { UpdateArquitecturaProjectUseCase } from './application/use-cases/arquitectura-projects/update-arquitectura-project.use-case';
+import {
+  CreateArquitecturaProjectActivityUseCase,
+  DeleteArquitecturaProjectActivityUseCase,
+} from './application/use-cases/arquitectura-projects/arquitectura-project-activities.use-cases';
+import {
+  ListArquitecturaClientPaymentsUseCase,
+  SummarizeArquitecturaClientProjectsUseCase,
+} from './application/use-cases/arquitectura-projects/arquitectura-client-projects.use-cases';
+import { GetArquitecturaProjectStatsUseCase } from './application/use-cases/arquitectura-projects/get-arquitectura-project-stats.use-case';
 import { GetArquitecturaReportsDashboardUseCase } from './application/use-cases/arquitectura-reports/get-arquitectura-reports-dashboard.use-case';
 import { ArquitecturaCalendarController } from './presentation/controllers/arquitectura-calendar.controller';
 import { ArquitecturaCatalogMaterialsController } from './presentation/controllers/arquitectura-catalog-materials.controller';
@@ -95,12 +112,12 @@ import { ArquitecturaReportsController } from './presentation/controllers/arquit
     ArquitecturaConfigController,
     ArquitecturaProjectsController,
     ArquitecturaProjectBudgetController,
+    ArquitecturaCatalogMaterialsController,
+    ArquitecturaMaterialSuppliersController,
+    ArquitecturaExecutionController,
     ArquitecturaFinanceController,
     ArquitecturaCalendarController,
     ArquitecturaDocumentsController,
-    ArquitecturaExecutionController,
-    ArquitecturaCatalogMaterialsController,
-    ArquitecturaMaterialSuppliersController,
     ArquitecturaReportsController,
   ],
   providers: [
@@ -109,16 +126,26 @@ import { ArquitecturaReportsController } from './presentation/controllers/arquit
     GetArquitecturaProjectByIdUseCase,
     CreateArquitecturaProjectUseCase,
     UpdateArquitecturaProjectUseCase,
+    CreateArquitecturaProjectActivityUseCase,
+    DeleteArquitecturaProjectActivityUseCase,
+    GetArquitecturaProjectStatsUseCase,
+    SummarizeArquitecturaClientProjectsUseCase,
+    ListArquitecturaClientPaymentsUseCase,
     GetArquitecturaProjectBudgetUseCase,
     GetArquitecturaProjectSettlementUseCase,
-    CreateArquitecturaProjectBudgetSectionUseCase,
-    UpdateArquitecturaProjectBudgetSectionUseCase,
-    DeleteArquitecturaProjectBudgetSectionUseCase,
-    CreateArquitecturaProjectBudgetLineItemUseCase,
-    UpdateArquitecturaProjectBudgetLineItemUseCase,
-    DeleteArquitecturaProjectBudgetLineItemUseCase,
-    CreateArquitecturaLineItemSupplierPaymentUseCase,
-    DeleteArquitecturaLineItemSupplierPaymentUseCase,
+    UpdateArquitecturaBudgetHeaderUseCase,
+    CreateArquitecturaBudgetRowsUseCase,
+    UpdateArquitecturaBudgetRowUseCase,
+    MoveArquitecturaBudgetRowUseCase,
+    DeleteArquitecturaBudgetRowUseCase,
+    CreateArquitecturaBudgetSupplierPaymentUseCase,
+    DeleteArquitecturaBudgetSupplierPaymentUseCase,
+    ActivateArquitecturaBudgetVersionUseCase,
+    ExportArquitecturaProjectBudgetExcelUseCase,
+    {
+      provide: ArquitecturaBudgetSpreadsheetPort,
+      useClass: ArquitecturaBudgetSpreadsheetAdapter,
+    },
     RenderArquitecturaProjectBudgetHtmlUseCase,
     DuplicateArquitecturaProjectBudgetSnapshotUseCase,
     SyncArquitecturaProjectBudgetFromExecutionUseCase,
@@ -126,22 +153,21 @@ import { ArquitecturaReportsController } from './presentation/controllers/arquit
     ListArquitecturaProjectBudgetAttachmentsUseCase,
     UploadArquitecturaProjectBudgetAttachmentUseCase,
     DeleteArquitecturaProjectBudgetAttachmentUseCase,
-    ListArquitecturaProjectBudgetSummariesUseCase,
-    CreateArquitecturaFinancePaymentUseCase,
-    CreateArquitecturaFinanceScheduleUseCase,
-    DeleteArquitecturaFinancePaymentUseCase,
-    DeleteArquitecturaFinanceScheduleUseCase,
-    GetArquitecturaFinanceOverviewUseCase,
-    UpdateArquitecturaFinancePaymentUseCase,
-    UpdateArquitecturaFinanceScheduleUseCase,
-    GetArquitecturaCalendarFeedUseCase,
-    CreateArquitecturaCalendarEventUseCase,
-    UpdateArquitecturaCalendarEventUseCase,
-    DeleteArquitecturaCalendarEventUseCase,
-    ListArquitecturaProjectDocumentsUseCase,
-    CreateArquitecturaProjectDocumentUseCase,
-    UpdateArquitecturaProjectDocumentUseCase,
-    DeleteArquitecturaProjectDocumentUseCase,
+    ListArquitecturaCatalogMaterialsUseCase,
+    GetArquitecturaCatalogMaterialByIdUseCase,
+    CreateArquitecturaCatalogMaterialUseCase,
+    UpdateArquitecturaCatalogMaterialUseCase,
+    DeleteArquitecturaCatalogMaterialUseCase,
+    GetArquitecturaCatalogMaterialStatsUseCase,
+    ListArquitecturaMaterialSuppliersUseCase,
+    GetArquitecturaMaterialSupplierByIdUseCase,
+    CreateArquitecturaMaterialSupplierUseCase,
+    UpdateArquitecturaMaterialSupplierUseCase,
+    DeleteArquitecturaMaterialSupplierUseCase,
+    LinkArquitecturaSupplierCatalogMaterialUseCase,
+    UnlinkArquitecturaSupplierCatalogMaterialUseCase,
+    RecordArquitecturaMaterialPurchaseUseCase,
+    GetArquitecturaMaterialSupplierStatsUseCase,
     GetArquitecturaExecutionOverviewUseCase,
     CreateArquitecturaExecutionTaskUseCase,
     UpdateArquitecturaExecutionTaskUseCase,
@@ -152,20 +178,26 @@ import { ArquitecturaReportsController } from './presentation/controllers/arquit
     UpdateArquitecturaExecutionIncidentUseCase,
     CreateArquitecturaExecutionActualCostUseCase,
     DeleteArquitecturaExecutionActualCostUseCase,
+    CreateArquitecturaExecutionMilestoneUseCase,
+    UpdateArquitecturaExecutionMilestoneUseCase,
+    DeleteArquitecturaExecutionMilestoneUseCase,
     PatchArquitecturaExecutionProgressUseCase,
-    ListArquitecturaCatalogMaterialsUseCase,
-    GetArquitecturaCatalogMaterialByIdUseCase,
-    CreateArquitecturaCatalogMaterialUseCase,
-    UpdateArquitecturaCatalogMaterialUseCase,
-    DeleteArquitecturaCatalogMaterialUseCase,
-    ListArquitecturaMaterialSuppliersUseCase,
-    GetArquitecturaMaterialSupplierByIdUseCase,
-    CreateArquitecturaMaterialSupplierUseCase,
-    UpdateArquitecturaMaterialSupplierUseCase,
-    DeleteArquitecturaMaterialSupplierUseCase,
-    LinkArquitecturaSupplierCatalogMaterialUseCase,
-    UnlinkArquitecturaSupplierCatalogMaterialUseCase,
-    RecordArquitecturaMaterialPurchaseUseCase,
+    GetArquitecturaFinanceOverviewUseCase,
+    CreateArquitecturaFinanceScheduleUseCase,
+    UpdateArquitecturaFinanceScheduleUseCase,
+    DeleteArquitecturaFinanceScheduleUseCase,
+    CreateArquitecturaFinancePaymentUseCase,
+    UpdateArquitecturaFinancePaymentUseCase,
+    DeleteArquitecturaFinancePaymentUseCase,
+    GetArquitecturaCalendarFeedUseCase,
+    CreateArquitecturaCalendarEventUseCase,
+    UpdateArquitecturaCalendarEventUseCase,
+    DeleteArquitecturaCalendarEventUseCase,
+    ListArquitecturaProjectDocumentsUseCase,
+    GetArquitecturaProjectDocumentStatsUseCase,
+    CreateArquitecturaProjectDocumentUseCase,
+    UpdateArquitecturaProjectDocumentUseCase,
+    DeleteArquitecturaProjectDocumentUseCase,
     GetArquitecturaReportsDashboardUseCase,
   ],
   exports: [],

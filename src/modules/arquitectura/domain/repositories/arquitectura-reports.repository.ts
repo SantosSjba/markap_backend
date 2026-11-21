@@ -1,4 +1,5 @@
 import type { ArquitecturaReportsDashboardDto } from '../entities/arquitectura-reports.entity';
+
 export const ARQUITECTURA_REPORTS_REPOSITORY = Symbol(
   'ArquitecturaReportsRepository',
 );

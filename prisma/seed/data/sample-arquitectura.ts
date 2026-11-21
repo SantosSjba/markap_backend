@@ -25,6 +25,14 @@ export const SAMPLE_ARQUITECTURA_CORPORATE_CLIENT = {
 };
 
 export const ARQUITECTURA_DEMO_PROJECT_CODES = {
+  /** Residencial · La Molina · cliente Herrera (PEN) */
+  residential: 'PROYECTO-2026-RESIDENCIAL-LA MOLINA-HERRERA',
+  /** Institucional · San Isidro · cliente Centro Médico Pacífico (USD) */
+  commercial: 'PROYECTO-2026-INSTITUCIONAL-SAN ISIDRO-CENTRO',
+} as const;
+
+/** Códigos anteriores al formato descriptivo (los proyectos migrados los guardan en `legacyCode`). */
+export const ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES = {
   residential: 'ARQ-REM-LIM-001',
   commercial: 'ARQ-COM-LIM-002',
 } as const;

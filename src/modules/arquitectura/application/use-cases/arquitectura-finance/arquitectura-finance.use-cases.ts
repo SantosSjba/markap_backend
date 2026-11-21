@@ -6,12 +6,13 @@ import {
 } from '@nestjs/common';
 import {
   ARQUITECTURA_FINANCE_REPOSITORY,
-  type ArquitecturaFinanceRepository,
   type CreateArquitecturaFinancePaymentPayload,
   type CreateArquitecturaFinanceSchedulePayload,
+  type ArquitecturaFinanceRepository,
   type UpdateArquitecturaFinancePaymentPayload,
   type UpdateArquitecturaFinanceSchedulePayload,
 } from '../../../domain/repositories/arquitectura-finance.repository';
+
 const SLUG_DFLT = 'arquitectura';
 
 const SCHEDULE_KINDS = ['ADVANCE', 'INSTALLMENT', 'OTHER'] as const;

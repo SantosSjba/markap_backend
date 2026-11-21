@@ -1,9 +1,10 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   ARQUITECTURA_PROJECT_DOCUMENT_REPOSITORY,
-  type ArquitecturaProjectDocumentRepository,
   type CreateArquitecturaProjectDocumentData,
+  type ArquitecturaProjectDocumentRepository,
 } from '../../../domain/repositories/arquitectura-project-document.repository';
+
 @Injectable()
 export class CreateArquitecturaProjectDocumentUseCase {
   constructor(

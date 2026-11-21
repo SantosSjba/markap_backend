@@ -4,6 +4,7 @@ import {
   ARQUITECTURA_DEMO_PROJECT_CODES,
   seedPrueba,
 } from '../data';
+import { ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES } from '../data/sample-arquitectura';
 import type { SeedDb } from '../types';
 import { createScriptLogger } from '../../../src/shared/infrastructure/logging/script-logger';
 const logger = createScriptLogger('Script:demo-arquitectura-finance');
@@ -27,14 +28,18 @@ export async function seedArquitecturaFinance(
   const proj = await prisma.arquitecturaProject.findFirst({
     where: {
       applicationId: arquitecturaAppId,
-      code: ARQUITECTURA_DEMO_PROJECT_CODES.residential,
+      OR: [
+        { code: ARQUITECTURA_DEMO_PROJECT_CODES.residential },
+        { legacyCode: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+        { code: ARQUITECTURA_DEMO_PROJECT_LEGACY_CODES.residential },
+      ],
       deletedAt: null,
     },
   });
   if (!proj) {
     logger.info(
       { event: 'seed.progress' },
-      '\n⚠️  Proyecto demo ARQ-REM-LIM-001 no encontrado — omitiendo finanzas',
+      '\n⚠️  Proyecto demo residencial no encontrado — omitiendo finanzas',
     );
     return;
   }
@@ -98,6 +103,7 @@ export async function seedArquitecturaFinance(
       amount: new Prisma.Decimal('45000'),
       concept: seedPrueba('Transferencia — adelanto 15%'),
       paymentType: 'ABONO',
+      currency: 'PEN',
       status: 'PAID',
       scheduleItemId: adv.id,
     },
@@ -115,6 +121,7 @@ export async function seedArquitecturaFinance(
       amount: new Prisma.Decimal('62000'),
       concept: seedPrueba('Transferencia — cuota 1'),
       paymentType: 'ABONO',
+      currency: 'PEN',
       status: 'PAID',
       scheduleItemId: q1.id,
     },
@@ -132,6 +139,7 @@ export async function seedArquitecturaFinance(
       amount: new Prisma.Decimal('8500'),
       concept: seedPrueba('Factura extra — variación ventanal'),
       paymentType: 'OTHER',
+      currency: 'PEN',
       status: 'PAID',
       scheduleItemId: null,
     },

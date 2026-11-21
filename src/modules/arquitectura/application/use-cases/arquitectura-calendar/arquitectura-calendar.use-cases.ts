@@ -7,11 +7,12 @@ import {
 import { BusinessReferencePort } from '../../../../../shared/application/ports/business-reference.port';
 import {
   ARQUITECTURA_CALENDAR_REPOSITORY,
+  type CreateArquitecturaCalendarEventPayload,
   type ArquitecturaCalendarFeedFilters,
   type ArquitecturaCalendarRepository,
-  type CreateArquitecturaCalendarEventPayload,
   type UpdateArquitecturaCalendarEventPayload,
 } from '../../../domain/repositories/arquitectura-calendar.repository';
+
 export type CreateArquitecturaCalendarEventInput = Omit<
   CreateArquitecturaCalendarEventPayload,
   'applicationId'
@@ -54,7 +55,7 @@ function mapRepoErr(e: unknown): never {
   const msg = e instanceof Error ? e.message : '';
   if (msg === 'EVENT_NOT_FOUND')
     throw new NotFoundException('Evento no encontrado');
-  throw e instanceof Error ? e : new BadRequestException('Error en calendario');
+  throw e instanceof Error ? e : new BadRequestException('Error en cronograma');
 }
 
 @Injectable()

@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { formatDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
-import { getArquitecturaProjectBudgetPriceTotal } from '../../../../../shared/infrastructure/database/prisma/helpers/project-budget-query.helper';
+import { getArquitecturaBudgetTotal } from '../helpers/arquitectura-budget-total.helper';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import type {
+  CreateArquitecturaExecutionActualCostPayload,
+  CreateArquitecturaExecutionEvidencePayload,
+  CreateArquitecturaExecutionIncidentPayload,
+  CreateArquitecturaExecutionMilestonePayload,
+  CreateArquitecturaExecutionTaskPayload,
   ArquitecturaExecutionActualCostDto,
   ArquitecturaExecutionEvidenceDto,
   ArquitecturaExecutionIncidentDto,
@@ -11,13 +16,11 @@ import type {
   ArquitecturaExecutionOverviewDto,
   ArquitecturaExecutionRepository,
   ArquitecturaExecutionTaskDto,
-  CreateArquitecturaExecutionActualCostPayload,
-  CreateArquitecturaExecutionEvidencePayload,
-  CreateArquitecturaExecutionIncidentPayload,
-  CreateArquitecturaExecutionTaskPayload,
   UpdateArquitecturaExecutionIncidentPayload,
+  UpdateArquitecturaExecutionMilestonePayload,
   UpdateArquitecturaExecutionTaskPayload,
 } from '../../../domain/repositories/arquitectura-execution.repository';
+
 function num(v: unknown): number {
   if (v == null) return 0;
   const n = Number(v);
@@ -111,7 +114,7 @@ export class ArquitecturaExecutionPrismaRepository implements ArquitecturaExecut
     });
     if (!project || project.application.slug !== slug) return null;
 
-    const [tasks, evidences, incidents, costs, budgetPriceTotal, sectionCount] =
+    const [tasks, evidences, incidents, costs, budgetSummary] =
       await Promise.all([
         this.prisma.arquitecturaExecutionTask.findMany({
           where: { projectId },
@@ -126,12 +129,13 @@ export class ArquitecturaExecutionPrismaRepository implements ArquitecturaExecut
         }),
         this.prisma.arquitecturaExecutionActualCost.findMany({
           where: { projectId },
-          include: { catalogMaterial: { select: { code: true, name: true } } },
           orderBy: { occurredAt: 'desc' },
+          include: { catalogMaterial: { select: { code: true, name: true } } },
         }),
-        getArquitecturaProjectBudgetPriceTotal(this.prisma, projectId),
-        this.prisma.arquitecturaProjectSection.count({ where: { projectId } }),
+        getArquitecturaBudgetTotal(this.prisma, projectId),
       ]);
+    const budgetPriceTotal = budgetSummary.total;
+    const sectionCount = budgetSummary.rowCount;
 
     const budgetGrand = sectionCount > 0 ? budgetPriceTotal : null;
     const ref =
@@ -427,6 +431,55 @@ export class ArquitecturaExecutionPrismaRepository implements ArquitecturaExecut
   async deleteActualCost(projectId: string, costId: string): Promise<boolean> {
     const r = await this.prisma.arquitecturaExecutionActualCost.deleteMany({
       where: { id: costId, projectId },
+    });
+    return r.count > 0;
+  }
+
+  async createMilestone(
+    projectId: string,
+    payload: CreateArquitecturaExecutionMilestonePayload,
+  ): Promise<ArquitecturaExecutionMilestoneDto> {
+    const row = await this.prisma.arquitecturaProjectMilestone.create({
+      data: {
+        projectId,
+        title: payload.title.trim(),
+        plannedDate: payload.plannedDate,
+      },
+    });
+    return mapMilestone(row);
+  }
+
+  async updateMilestone(
+    projectId: string,
+    milestoneId: string,
+    payload: UpdateArquitecturaExecutionMilestonePayload,
+  ): Promise<ArquitecturaExecutionMilestoneDto | null> {
+    const existing = await this.prisma.arquitecturaProjectMilestone.findFirst({
+      where: { id: milestoneId, projectId },
+      select: { id: true },
+    });
+    if (!existing) return null;
+    const row = await this.prisma.arquitecturaProjectMilestone.update({
+      where: { id: milestoneId },
+      data: {
+        ...(payload.title !== undefined ? { title: payload.title.trim() } : {}),
+        ...(payload.plannedDate !== undefined
+          ? { plannedDate: payload.plannedDate }
+          : {}),
+        ...(payload.completedAt !== undefined
+          ? { completedAt: payload.completedAt }
+          : {}),
+      },
+    });
+    return mapMilestone(row);
+  }
+
+  async deleteMilestone(
+    projectId: string,
+    milestoneId: string,
+  ): Promise<boolean> {
+    const r = await this.prisma.arquitecturaProjectMilestone.deleteMany({
+      where: { id: milestoneId, projectId },
     });
     return r.count > 0;
   }

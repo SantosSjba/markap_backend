@@ -47,20 +47,3 @@ export const ARQUITECTURA_PROJECT_ACTIVE_STATUS_CODES = [
   'APPROVED',
   'IN_PROGRESS',
 ] as const;
-
-/** Filtro «en ejecución»: obra aprobada o en curso. */
-export const ARQUITECTURA_PROJECT_IN_EXECUTION_STATUS_CODES = [
-  'APPROVED',
-  'IN_PROGRESS',
-] as const;
-
-export const ARQUITECTURA_PROJECT_TYPES = [
-  'RESIDENTIAL',
-  'COMMERCIAL',
-  'INSTITUTIONAL',
-  'MIXED_USE',
-  'URBAN',
-] as const;
-
-export type ArquitecturaProjectTypeCode =
-  (typeof ARQUITECTURA_PROJECT_TYPES)[number];
