@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
+  booleanInput,
   isoDateInput,
   numericValue,
   primitiveText,
@@ -59,6 +60,25 @@ export class CreateProduccionPurchaseOrderDto {
     orderedAt: isoDateInput.nullish(),
     expectedAt: isoDateInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    currency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'El campo «moneda» debe ser PEN, USD o EUR.',
+      })
+      .nullish(),
+    exchangeRate: z
+      .preprocess(
+        numericValue,
+        z
+          .number({
+            error: 'El campo «tipo de cambio» debe ser un número válido.',
+          })
+          .gt(0, { error: 'El campo «tipo de cambio» debe ser mayor que 0.' }),
+      )
+      .nullish(),
+    igvEnabled: booleanInput.nullish(),
+    workOrderId: z
+      .string({ error: 'El campo «orden de trabajo» debe ser un texto.' })
+      .nullish(),
     lines: z.array(
       z.lazy(() => PurchaseOrderLineDto.schema),
       { error: 'El campo «líneas» debe ser una lista.' },
@@ -77,6 +97,21 @@ export class CreateProduccionPurchaseOrderDto {
   @ApiPropertyOptional()
   notes?: string | null;
 
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  currency?: 'PEN' | 'USD' | 'EUR' | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Unidades de moneda base por 1 unidad de la moneda de la OC; obligatorio si la moneda difiere de la base',
+  })
+  exchangeRate?: number | null;
+
+  @ApiPropertyOptional()
+  igvEnabled?: boolean | null;
+
+  @ApiPropertyOptional()
+  workOrderId?: string | null;
+
   @ApiProperty({ type: [PurchaseOrderLineDto] })
   lines!: PurchaseOrderLineDto[];
 }
@@ -93,6 +128,25 @@ export class UpdateProduccionPurchaseOrderDto {
     orderedAt: isoDateInput.nullish(),
     expectedAt: isoDateInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    currency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'El campo «moneda» debe ser PEN, USD o EUR.',
+      })
+      .nullish(),
+    exchangeRate: z
+      .preprocess(
+        numericValue,
+        z
+          .number({
+            error: 'El campo «tipo de cambio» debe ser un número válido.',
+          })
+          .gt(0, { error: 'El campo «tipo de cambio» debe ser mayor que 0.' }),
+      )
+      .nullish(),
+    igvEnabled: booleanInput.nullish(),
+    workOrderId: z
+      .string({ error: 'El campo «orden de trabajo» debe ser un texto.' })
+      .nullish(),
     lines: z
       .array(
         z.lazy(() => PurchaseOrderLineDto.schema),
@@ -112,6 +166,21 @@ export class UpdateProduccionPurchaseOrderDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  currency?: 'PEN' | 'USD' | 'EUR' | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Unidades de moneda base por 1 unidad de la moneda de la OC; obligatorio si la moneda difiere de la base',
+  })
+  exchangeRate?: number | null;
+
+  @ApiPropertyOptional()
+  igvEnabled?: boolean | null;
+
+  @ApiPropertyOptional()
+  workOrderId?: string | null;
 
   @ApiPropertyOptional({ type: [PurchaseOrderLineDto] })
   lines?: PurchaseOrderLineDto[];

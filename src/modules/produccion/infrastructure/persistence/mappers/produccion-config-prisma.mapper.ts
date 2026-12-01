@@ -1,4 +1,6 @@
 import type {
+  ProduccionDocumentTypeDto,
+  ProduccionPaymentMethodDto,
   ProduccionFurnitureCategoryDto,
   ProduccionMaterialCategoryDto,
   ProduccionNumberingSeriesDto,
@@ -43,7 +45,41 @@ export const ProduccionConfigPrismaMapper = {
     label: string;
     sortOrder: number;
     isActive: boolean;
+    appliesWaste: boolean;
   }): ProduccionMaterialCategoryDto {
+    return {
+      id: row.id,
+      code: row.code,
+      label: row.label,
+      sortOrder: row.sortOrder,
+      isActive: row.isActive,
+      appliesWaste: row.appliesWaste,
+    };
+  },
+
+  toDocumentType(row: {
+    id: string;
+    code: string;
+    label: string;
+    sortOrder: number;
+    isActive: boolean;
+  }): ProduccionDocumentTypeDto {
+    return {
+      id: row.id,
+      code: row.code,
+      label: row.label,
+      sortOrder: row.sortOrder,
+      isActive: row.isActive,
+    };
+  },
+
+  toPaymentMethod(row: {
+    id: string;
+    code: string;
+    label: string;
+    sortOrder: number;
+    isActive: boolean;
+  }): ProduccionPaymentMethodDto {
     return {
       id: row.id,
       code: row.code,

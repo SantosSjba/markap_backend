@@ -7,6 +7,10 @@ import {
 import type { ApplicationRepository } from '../../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
 import {
+  PRODUCCION_CONFIG_REPOSITORY,
+  type ProduccionConfigRepository,
+} from '../../../domain/repositories/produccion-config.repository';
+import {
   PRODUCCION_SUPPLIER_REPOSITORY,
   type CreateProduccionSupplierPayload,
   type ListProduccionSuppliersFilters,
@@ -57,6 +61,8 @@ export class CreateProduccionSupplierUseCase {
     private readonly repo: ProduccionSupplierRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
+    @Inject(PRODUCCION_CONFIG_REPOSITORY)
+    private readonly config: ProduccionConfigRepository,
   ) {}
 
   async execute(
@@ -67,7 +73,10 @@ export class CreateProduccionSupplierUseCase {
     const app = await this.applications.findBySlug(SLUG);
     if (!app?.id)
       throw new BadRequestException('Aplicación produccion no encontrada');
-    return this.repo.create(app.id, payload);
+    const defaultCurrency =
+      payload.defaultCurrency ||
+      (await this.config.getSettings(app.id)).baseCurrency;
+    return this.repo.create(app.id, { ...payload, defaultCurrency });
   }
 }
 

@@ -2,8 +2,55 @@
 
 > **Objetivo:** Construir el módulo de fabricación de muebles como **procesos de trabajo** (no tablas sueltas), alineado al flujo real del negocio y al menú ya definido en MARKAP.
 >
-> **Última actualización:** 2026-06-29  
+> **Última actualización:** 2026-11-25 (ver «Reestructuración 2026-11»)  
 > **App slug:** `produccion` · **Base path:** `/produccion`
+
+---
+
+## Reestructuración 2026-11
+
+> Las fases 0–10 de abajo describen la **v1 (2026-06)**. En noviembre de 2026 el módulo se reestructuró; **donde este documento contradiga la sección actual, manda esta sección.**
+>
+> - Diseño: [`docs/superpowers/specs/2026-11-21-produccion-reestructuracion-design.md`](superpowers/specs/2026-11-21-produccion-reestructuracion-design.md)
+> - Plan de ejecución: [`docs/superpowers/plans/2026-11-23-produccion-reestructuracion.md`](superpowers/plans/2026-11-23-produccion-reestructuracion.md)
+
+### Flujo nuevo
+
+```text
+Clientes
+    ↓
+Catálogo (mueble + BOM ligada a materiales + horas + gastos)  ← costeo dentro de la ficha
+    ↓
+Cotización (mixta: catálogo + a medida; PEN/USD/EUR con tipo de cambio; IGV 18% desactivable)
+    ↓ aceptar
+Pedido (costo estimado congelado por línea) + adelanto 50% (pagos en la moneda del pedido)
+    ↓ generar OT (solo líneas que se fabrican; la OT hereda el número del pedido)
+Taller: OT con lista de materiales propia (copia de la BOM) → consumos (kardex) → horas por etapa → gastos
+    ↓ cerrar OT → estimado vs real
+Entregas parciales (por línea y cantidad; saldo se confirma al entregar)
+    ↓
+Reportes · Calendario · Documentos · Configuración (Flujo del negocio / Parametrización)
+```
+
+### Qué cambió
+
+- **Moneda y costeo**: moneda base `PEN` (`ProduccionAppSettings.baseCurrency`); toda cotización, pedido, OC o gasto en otra moneda exige `exchangeRate` (unidades de base por 1 de la moneda del documento). Nunca se suman monedas distintas. Materiales con `avgUnitCost` (promedio ponderado; las salidas no lo recalculan).
+- **Defaults**: IGV 18, desperdicio de madera 10 (solo categorías con `appliesWaste`, p. ej. tableros), utilidad 30, adelanto 50, vigencia 15 días, plazo 20 días.
+- **Mueble a medida**: ficha privada (`isCustom`, código `MED-`) ligada a la cotización, con su propia BOM/MO/gastos; se puede promover al catálogo (`MUE-`).
+- **Códigos**: `COT-<año>-<CLIENTE>-nnnn` (+`-V2`), `PED-…`, `OT-<año>-<CLIENTE|STOCK>-nnnn`, `MUE-<CATEGORÍA>-nnnn`, `MED-…`, `OC-<año>-<PROVEEDOR>-nnnn`, `ENT-…` (`buildProduccionCode`).
+- **OT**: del pedido (una por pedido) o de stock (`kind=STOCK`, ingresa a `finishedStockQty` con costo promedio); lista de materiales propia, consumos valorizados, horas (`LaborLog`) y gastos (`Expense`).
+- **Entregas parciales**: `ProduccionDeliveryLine`; el pedido pasa a `DELIVERED` cuando todo está entregado.
+- **Nuevos**: tipos de documento y métodos de pago configurables, Documentos, Calendario (eventos manuales + derivados).
+- **Seeds demo** (`prisma/seed/steps/demo-produccion-*.ts`, idempotentes por código): config y defaults, materiales con costo promedio, catálogo con BOM ligada, COT enviada (PEN), COT aceptada en USD (TC 3.75) con línea de catálogo + a medida, pedido CONFIRMED con adelanto 50%, OT en proceso con consumos/horas/gasto, entrega parcial DELIVERED + SCHEDULED, OT de stock COMPLETED y OC recibida en USD que ajusta el costo promedio. Ejecución: `pnpm seed:produccion` (no se corre sin avisar).
+
+### Ítems de v1 obsoletos
+
+- Menú «Producción» con vistas separadas (en proceso, etapas, terminados) → consolidado en Taller (Órdenes de trabajo).
+- Pantalla independiente de **Costeo de muebles** (selector de mueble, `?furnitureId=`) → el costeo vive en la ficha del mueble; la ruta vieja redirige.
+- Inventario «stock» como vista aparte → Almacén (la ruta vieja redirige).
+- BOM «v1 sin vínculo a inventario» y la decisión «OT desde la BOM viva» → la BOM se liga a materiales y la OT usa su propia copia.
+- Precios sin moneda (formato S/ fijo, `formatSol`/`formatPen`) → montos con moneda del documento.
+- Seeds antiguos (`MUE-COM-001`, `OT-<año>-0001`, `COT-<año>-0001` sin cliente) → reemplazados por los códigos nuevos (el viejo queda en `legacyCode` tras la migración).
 
 ---
 

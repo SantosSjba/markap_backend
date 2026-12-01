@@ -8,18 +8,25 @@ import {
 export class ProduccionFurnitureBomLineDto {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
-    materialName: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «materialName» debe ser un texto.' })
-        .min(1, { error: 'El campo «materialName» es demasiado corto.' }),
-    ),
-    unit: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «unidad» debe ser un texto.' })
-        .min(1, { error: 'El campo «unidad» es demasiado corto.' }),
-    ),
+    materialId: z
+      .string({ error: 'El campo «materialId» debe ser un texto.' })
+      .nullish(),
+    materialName: z
+      .preprocess(
+        primitiveText,
+        z
+          .string({ error: 'El campo «materialName» debe ser un texto.' })
+          .min(1, { error: 'El campo «materialName» es demasiado corto.' }),
+      )
+      .optional(),
+    unit: z
+      .preprocess(
+        primitiveText,
+        z
+          .string({ error: 'El campo «unidad» debe ser un texto.' })
+          .min(1, { error: 'El campo «unidad» es demasiado corto.' }),
+      )
+      .optional(),
     quantity: z.preprocess(
       numericValue,
       z
@@ -34,14 +41,35 @@ export class ProduccionFurnitureBomLineDto {
         error: 'El campo «costo unitario» es menor que el mínimo permitido.',
       })
       .nullish(),
+    wastePercent: z
+      .number({ error: 'El campo «% desperdicio» debe ser un número válido.' })
+      .min(0, {
+        error: 'El campo «% desperdicio» es menor que el mínimo permitido.',
+      })
+      .max(100, {
+        error: 'El campo «% desperdicio» supera el máximo permitido.',
+      })
+      .nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
   });
 
-  @ApiProperty()
-  materialName!: string;
+  @ApiPropertyOptional({
+    description:
+      'Material del almacén. Si se envía, nombre, unidad y costo se copian del material.',
+  })
+  materialId?: string | null;
 
-  @ApiProperty({ example: 'm²' })
-  unit!: string;
+  @ApiPropertyOptional({ description: 'Requerido si no hay materialId.' })
+  materialName?: string;
+
+  @ApiPropertyOptional({
+    example: 'm²',
+    description: 'Requerido si no hay materialId.',
+  })
+  unit?: string;
+
+  @ApiPropertyOptional({ description: 'Override del % de desperdicio.' })
+  wastePercent?: number | null;
 
   @ApiProperty()
   quantity!: number;

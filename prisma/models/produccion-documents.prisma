@@ -1,0 +1,41 @@
+/// Documentos de Producción (planos, fotos de avance, guías firmadas, fichas técnicas).
+/// Vínculo opcional a uno de: pedido, OT, cotización, mueble o proveedor.
+/// `applicationId` y `archivoId` son columnas simples, sin relación Prisma.
+
+model ProduccionDocument {
+  id            String  @id @default(uuid())
+  applicationId String  @map("application_id")
+  docTypeCode   String  @map("doc_type_code")
+  title         String  @map("title")
+  archivoId     String? @map("archivo_id")
+  fileUrl       String? @map("file_url") @db.Text
+  notes         String? @db.Text
+
+  orderId     String? @map("order_id")
+  workOrderId String? @map("work_order_id")
+  quotationId String? @map("quotation_id")
+  furnitureId String? @map("furniture_id")
+  supplierId  String? @map("supplier_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  order     ProduccionOrder?     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  workOrder ProduccionWorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  quotation ProduccionQuotation? @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  furniture ProduccionFurniture? @relation(fields: [furnitureId], references: [id], onDelete: Cascade)
+  supplier  ProduccionSupplier?  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([applicationId])
+  @@index([docTypeCode])
+  @@index([archivoId])
+  @@index([orderId])
+  @@index([workOrderId])
+  @@index([quotationId])
+  @@index([furnitureId])
+  @@index([supplierId])
+  @@map("produccion_documents")
+}

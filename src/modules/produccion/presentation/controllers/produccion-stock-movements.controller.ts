@@ -22,7 +22,10 @@ export class ProduccionStockMovementsController {
   ) {}
 
   @Get()
-  @ApiOperation({ summary: 'Kardex de movimientos de stock' })
+  @ApiOperation({
+    summary:
+      'Kardex de movimientos de stock (filtros: material, tipo, origen y rango de fechas Lima)',
+  })
   list(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('page') page?: string,
@@ -30,6 +33,9 @@ export class ProduccionStockMovementsController {
     @Query('materialId') materialId?: string,
     @Query('movementType') movementType?: string,
     @Query('search') search?: string,
+    @Query('sourceType') sourceType?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
     const validTypes = ['IN', 'OUT', 'ADJUST'] as const;
     const typeFilter = validTypes.includes(
@@ -45,6 +51,9 @@ export class ProduccionStockMovementsController {
       materialId: materialId?.trim() || undefined,
       movementType: typeFilter,
       search: search?.trim() || undefined,
+      sourceType: sourceType?.trim().toUpperCase() || undefined,
+      from: from?.trim() || undefined,
+      to: to?.trim() || undefined,
     });
   }
 

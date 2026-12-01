@@ -11,19 +11,43 @@ export interface ProduccionFurnitureImageDto {
 export interface ProduccionFurnitureBomLineDto {
   id: string;
   sortOrder: number;
+  materialId: string | null;
   materialName: string;
   unit: string;
   quantity: number;
   unitCost: number | null;
+  wastePercent: number | null;
   notes: string | null;
 }
 
+/** Línea BOM ya resuelta (con snapshot del material si hay `materialId`). */
 export interface ProduccionFurnitureBomLineInput {
+  materialId?: string | null;
   materialName: string;
   unit: string;
   quantity: number;
   unitCost?: number | null;
+  wastePercent?: number | null;
   notes?: string | null;
+}
+
+/** Línea BOM tal como llega de la API: con `materialId` el nombre/unidad/costo se copian del material. */
+export interface ProduccionFurnitureBomLineRequest {
+  materialId?: string | null;
+  materialName?: string;
+  unit?: string;
+  quantity: number;
+  unitCost?: number | null;
+  wastePercent?: number | null;
+  notes?: string | null;
+}
+
+export interface ProduccionMaterialSnapshot {
+  id: string;
+  name: string;
+  unit: string;
+  unitCost: number;
+  avgUnitCost: number;
 }
 
 export interface ProduccionFurnitureListItem {
@@ -32,6 +56,10 @@ export interface ProduccionFurnitureListItem {
   name: string;
   category: string;
   referencePrice: number;
+  referencePriceCurrency: string;
+  isCustom: boolean;
+  customClientName: string | null;
+  legacyCode: string | null;
   isActive: boolean;
   imageCount: number;
   bomLineCount: number;
@@ -48,9 +76,20 @@ export interface ProduccionFurnitureDetail {
   depthCm: number | null;
   heightCm: number | null;
   referencePrice: number;
+  referencePriceCurrency: string;
   technicalSheetUrl: string | null;
   notes: string | null;
   isActive: boolean;
+  isCustom: boolean;
+  customClientName: string | null;
+  originQuotationId: string | null;
+  /** Código de la cotización de origen (fichas a medida). */
+  originQuotationCode: string | null;
+  finish: string | null;
+  material: string | null;
+  finishedStockQty: number;
+  finishedStockAvgCost: number;
+  legacyCode: string | null;
   images: ProduccionFurnitureImageDto[];
   bomLines: ProduccionFurnitureBomLineDto[];
   updatedAt: string;
@@ -58,6 +97,9 @@ export interface ProduccionFurnitureDetail {
 
 export interface CreateProduccionFurniturePayload {
   code: string;
+  finish?: string | null;
+  material?: string | null;
+  referencePriceCurrency?: string;
   name: string;
   category: string;
   description?: string | null;
@@ -73,6 +115,9 @@ export interface CreateProduccionFurniturePayload {
 }
 
 export interface UpdateProduccionFurniturePayload {
+  finish?: string | null;
+  material?: string | null;
+  referencePriceCurrency?: string;
   name?: string;
   category?: string;
   description?: string | null;
@@ -94,6 +139,8 @@ export interface ListProduccionFurnitureFilters {
   search?: string;
   category?: string;
   isActive?: boolean;
+  /** Incluye fichas a medida (`isCustom=true`); por defecto se excluyen. */
+  includeCustom?: boolean;
 }
 
 export interface ListProduccionFurnitureResult {
@@ -127,4 +174,13 @@ export interface ProduccionFurnitureRepository {
     payload: UpdateProduccionFurniturePayload,
   ): Promise<ProduccionFurnitureDetail>;
   delete(id: string): Promise<void>;
+  findMaterialsByIds(
+    applicationId: string,
+    ids: string[],
+  ): Promise<ProduccionMaterialSnapshot[]>;
+  /** Convierte una ficha a medida en mueble de catálogo. */
+  promote(
+    id: string,
+    payload: { category: string; code: string; legacyCode: string | null },
+  ): Promise<ProduccionFurnitureDetail>;
 }

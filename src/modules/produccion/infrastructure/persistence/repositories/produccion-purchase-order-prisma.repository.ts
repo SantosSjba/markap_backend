@@ -1,10 +1,16 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
-import { PRODUCCION_NUMBERING_SERIES_KEYS } from '../../../domain/constants/produccion-config.defaults';
+import { planPurchaseReceiptLine } from '../../../domain/inventory/stock-ledger';
+import {
+  computePurchaseOrderStatus,
+  computePurchaseOrderTotals,
+} from '../../../domain/purchasing/purchase-order-rules';
+import { round2 } from '../../../domain/utils/round';
 import type { ProduccionConfigRepository } from '../../../domain/repositories/produccion-config.repository';
 import { PRODUCCION_CONFIG_REPOSITORY } from '../../../domain/repositories/produccion-config.repository';
 import type {
+  CreateProduccionPurchaseOrderInput,
   CreateProduccionPurchaseOrderPayload,
   ListProduccionPurchaseOrdersFilters,
   ListProduccionPurchaseOrdersResult,
@@ -20,22 +26,6 @@ import { lockProduccionMaterials } from './lock-produccion-materials';
 function num(v: unknown): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
-}
-
-function computeStatus(
-  lines: {
-    quantityOrdered: Prisma.Decimal;
-    quantityReceived: Prisma.Decimal;
-  }[],
-): ProduccionPurchaseOrderStatus {
-  if (lines.length === 0) return 'DRAFT';
-  const allReceived = lines.every(
-    (l) => num(l.quantityReceived) >= num(l.quantityOrdered),
-  );
-  const anyReceived = lines.some((l) => num(l.quantityReceived) > 0);
-  if (allReceived) return 'RECEIVED';
-  if (anyReceived) return 'PARTIAL';
-  return 'SENT';
 }
 
 @Injectable()
@@ -67,7 +57,7 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
       quantityReceived: received,
       quantityPending: Math.max(0, ordered - received),
       unitPrice,
-      lineTotal: ordered * unitPrice,
+      lineTotal: round2(ordered * unitPrice),
     };
   }
 
@@ -89,7 +79,12 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     if (!row) return null;
 
     const lines = row.lines.map((l) => this.mapLine(l));
-    const totalAmount = lines.reduce((s, l) => s + l.lineTotal, 0);
+    const settings = await this.configRepo.getSettings(row.applicationId);
+    const totals = computePurchaseOrderTotals(
+      lines,
+      row.igvEnabled,
+      settings.igvPercent,
+    );
 
     return {
       id: row.id,
@@ -102,7 +97,14 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
       expectedAt: row.expectedAt?.toISOString() ?? null,
       notes: row.notes,
       lines,
-      totalAmount: Math.round(totalAmount * 100) / 100,
+      currency: row.currency,
+      exchangeRate: row.exchangeRate != null ? num(row.exchangeRate) : null,
+      igvEnabled: row.igvEnabled,
+      igvPercent: settings.igvPercent,
+      workOrderId: row.workOrderId,
+      ...totals,
+      totalAmount: totals.total,
+      legacyCode: row.legacyCode,
       updatedAt: row.updatedAt.toISOString(),
     };
   }
@@ -134,6 +136,7 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     ];
     if (filters.status) andParts.push({ status: filters.status });
     if (filters.supplierId) andParts.push({ supplierId: filters.supplierId });
+    if (filters.currency) andParts.push({ currency: filters.currency });
     if (filters.search?.trim()) {
       const q = filters.search.trim();
       andParts.push({
@@ -146,6 +149,7 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     }
 
     const where = { AND: andParts };
+    const settings = await this.configRepo.getSettings(app.id);
     const [rows, total] = await Promise.all([
       this.prisma.produccionPurchaseOrder.findMany({
         where,
@@ -162,9 +166,13 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
 
     return {
       data: rows.map((r) => {
-        const totalAmount = r.lines.reduce(
-          (s, l) => s + num(l.quantityOrdered) * num(l.unitPrice),
-          0,
+        const totals = computePurchaseOrderTotals(
+          r.lines.map((l) => ({
+            quantityOrdered: num(l.quantityOrdered),
+            unitPrice: num(l.unitPrice),
+          })),
+          r.igvEnabled,
+          settings.igvPercent,
         );
         return {
           id: r.id,
@@ -175,7 +183,13 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
           orderedAt: r.orderedAt.toISOString(),
           expectedAt: r.expectedAt?.toISOString() ?? null,
           linesCount: r.lines.length,
-          totalAmount: Math.round(totalAmount * 100) / 100,
+          currency: r.currency,
+          exchangeRate: r.exchangeRate != null ? num(r.exchangeRate) : null,
+          igvEnabled: r.igvEnabled,
+          workOrderId: r.workOrderId,
+          ...totals,
+          totalAmount: totals.total,
+          legacyCode: r.legacyCode,
           updatedAt: r.updatedAt.toISOString(),
         };
       }),
@@ -202,10 +216,29 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     return this.loadDetail(id);
   }
 
-  async create(
+  async codeExists(applicationId: string, code: string): Promise<boolean> {
+    const n = await this.prisma.produccionPurchaseOrder.count({
+      where: { applicationId, code },
+    });
+    return n > 0;
+  }
+
+  private async assertWorkOrder(
+    applicationId: string,
+    workOrderId: string | null | undefined,
+  ) {
+    if (!workOrderId) return;
+    const wo = await this.prisma.produccionWorkOrder.findFirst({
+      where: { id: workOrderId, applicationId },
+      select: { id: true },
+    });
+    if (!wo) throw new BadRequestException('Orden de trabajo no encontrada');
+  }
+
+  async validateCreate(
     applicationId: string,
     payload: CreateProduccionPurchaseOrderPayload,
-  ) {
+  ): Promise<void> {
     this.validateLines(payload.lines);
 
     const supplier = await this.prisma.produccionSupplier.findFirst({
@@ -220,12 +253,15 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     if (materials.length !== new Set(materialIds).size) {
       throw new BadRequestException('Uno o más materiales no son válidos');
     }
+    await this.assertWorkOrder(applicationId, payload.workOrderId);
+  }
 
-    await this.configRepo.ensureDefaults(applicationId);
-    const code = await this.configRepo.allocateNextCode(
-      applicationId,
-      PRODUCCION_NUMBERING_SERIES_KEYS.PURCHASE_ORDER,
-    );
+  async create(
+    applicationId: string,
+    payload: CreateProduccionPurchaseOrderInput,
+  ) {
+    await this.validateCreate(applicationId, payload);
+
     const orderedAt = payload.orderedAt
       ? new Date(payload.orderedAt)
       : new Date();
@@ -234,11 +270,18 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
       data: {
         applicationId,
         supplierId: payload.supplierId,
-        code,
+        code: payload.code,
         status: 'DRAFT',
         orderedAt,
         expectedAt: payload.expectedAt ? new Date(payload.expectedAt) : null,
         notes: payload.notes?.trim() || null,
+        currency: payload.currency,
+        exchangeRate:
+          payload.exchangeRate != null
+            ? new Prisma.Decimal(payload.exchangeRate)
+            : null,
+        igvEnabled: payload.igvEnabled,
+        workOrderId: payload.workOrderId || null,
         lines: {
           create: payload.lines.map((l) => ({
             materialId: l.materialId,
@@ -267,6 +310,7 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
     }
 
     if (payload.lines) this.validateLines(payload.lines);
+    await this.assertWorkOrder(order.applicationId, payload.workOrderId);
 
     if (payload.supplierId) {
       const supplier = await this.prisma.produccionSupplier.findFirst({
@@ -288,6 +332,16 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
       }
       if (payload.notes !== undefined)
         patch.notes = payload.notes?.trim() || null;
+      if (payload.currency) patch.currency = payload.currency;
+      if (payload.exchangeRate !== undefined) {
+        patch.exchangeRate =
+          payload.exchangeRate != null
+            ? new Prisma.Decimal(payload.exchangeRate)
+            : null;
+      }
+      if (payload.igvEnabled != null) patch.igvEnabled = payload.igvEnabled;
+      if (payload.workOrderId !== undefined)
+        patch.workOrderId = payload.workOrderId || null;
 
       await tx.produccionPurchaseOrder.update({ where: { id }, data: patch });
 
@@ -362,6 +416,18 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
         );
       }
 
+      const settings = await this.configRepo.getSettings(order.applicationId);
+      const orderRate =
+        order.exchangeRate != null ? num(order.exchangeRate) : null;
+      if (
+        order.currency !== settings.baseCurrency &&
+        !(orderRate != null && orderRate > 0)
+      ) {
+        throw new BadRequestException(
+          'Indica el tipo de cambio de la orden de compra',
+        );
+      }
+
       await lockProduccionMaterials(
         tx,
         order.lines.map((line) => line.materialId),
@@ -388,17 +454,27 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
           data: { quantityReceived: new Prisma.Decimal(newReceived) },
         });
 
+        // Se relee el material por línea: un mismo material puede repetirse en la OC.
         const material = await tx.produccionMaterial.findUniqueOrThrow({
           where: { id: line.materialId },
         });
-        const current = num(material.currentStock);
-        const balanceAfter = current + item.quantity;
+        const plan = planPurchaseReceiptLine({
+          currentStock: num(material.currentStock),
+          avgUnitCost: num(material.avgUnitCost),
+          quantity: item.quantity,
+          unitPrice: num(line.unitPrice),
+          currency: order.currency,
+          baseCurrency: settings.baseCurrency,
+          exchangeRate: orderRate,
+        });
 
         await tx.produccionMaterial.update({
           where: { id: material.id },
           data: {
-            currentStock: new Prisma.Decimal(balanceAfter),
-            unitCost: line.unitPrice,
+            currentStock: new Prisma.Decimal(plan.stockAfter),
+            avgUnitCost: new Prisma.Decimal(plan.avgAfter),
+            lastPurchaseCost: new Prisma.Decimal(plan.costBase),
+            lastPurchaseAt: new Date(),
           },
         });
 
@@ -407,8 +483,11 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
             materialId: material.id,
             movementType: 'IN',
             quantity: new Prisma.Decimal(item.quantity),
-            balanceAfter: new Prisma.Decimal(balanceAfter),
-            unitCost: line.unitPrice,
+            balanceAfter: new Prisma.Decimal(plan.stockAfter),
+            unitCost: new Prisma.Decimal(plan.costBase),
+            totalCost: new Prisma.Decimal(plan.totalCost),
+            sourceType: 'PURCHASE_RECEIPT',
+            sourceId: order.id,
             reference: order.code,
             notes: payload.notes?.trim() || `Recepción OC ${order.code}`,
           },
@@ -418,7 +497,12 @@ export class ProduccionPurchaseOrderPrismaRepository implements ProduccionPurcha
       const updatedLines = await tx.produccionPurchaseOrderLine.findMany({
         where: { purchaseOrderId: id },
       });
-      const newStatus = computeStatus(updatedLines);
+      const newStatus = computePurchaseOrderStatus(
+        updatedLines.map((l) => ({
+          quantityOrdered: num(l.quantityOrdered),
+          quantityReceived: num(l.quantityReceived),
+        })),
+      );
       await tx.produccionPurchaseOrder.update({
         where: { id },
         data: { status: newStatus },

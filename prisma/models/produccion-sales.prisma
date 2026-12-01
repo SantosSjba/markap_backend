@@ -1,22 +1,42 @@
 /// Ventas de producción — cotizaciones, pedidos y entregas.
 
 model ProduccionQuotation {
-  id            String    @id @default(uuid())
-  applicationId String    @map("application_id")
-  clientId      String    @map("client_id")
-  code          String    @map("code")
-  status        String    @map("status")
-  validUntil    DateTime? @map("valid_until")
-  sentAt        DateTime? @map("sent_at")
-  notes         String?   @db.Text
+  id                String    @id @default(uuid())
+  applicationId     String    @map("application_id")
+  clientId          String    @map("client_id")
+  code              String    @map("code")
+  status            String    @map("status")
+  validUntil        DateTime? @map("valid_until")
+  sentAt            DateTime? @map("sent_at")
+  notes             String?   @db.Text
+  /// PEN | USD | EUR.
+  currency          String    @default("PEN") @map("currency")
+  /// Unidades de base por 1 unidad de la moneda del documento (obligatorio si currency ≠ base).
+  exchangeRate      Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  discountAmount    Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  igvEnabled        Boolean   @default(true) @map("igv_enabled")
+  igvPercent        Decimal   @default(18) @map("igv_percent") @db.Decimal(5, 2)
+  depositPercent    Decimal   @default(50) @map("deposit_percent") @db.Decimal(5, 2)
+  leadTimeDays      Int       @default(20) @map("lead_time_days")
+  deliveryTerms     String?   @map("delivery_terms") @db.Text
+  version           Int       @default(1) @map("version")
+  parentQuotationId String?   @map("parent_quotation_id")
+  acceptedAt        DateTime? @map("accepted_at")
+  rejectedAt        DateTime? @map("rejected_at")
+  rejectionReason   String?   @map("rejection_reason") @db.Text
+  legacyCode        String?   @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  application Application               @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  client      Client                    @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  lines       ProduccionQuotationLine[]
-  order       ProduccionOrder?
+  application     Application               @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  client          Client                    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  lines           ProduccionQuotationLine[]
+  order           ProduccionOrder?
+  parentQuotation ProduccionQuotation?      @relation("ProduccionQuotationVersions", fields: [parentQuotationId], references: [id], onDelete: SetNull)
+  childQuotations ProduccionQuotation[]     @relation("ProduccionQuotationVersions")
+  customFurniture ProduccionFurniture[]     @relation("ProduccionCustomFurnitureQuotation")
+  documents       ProduccionDocument[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -25,16 +45,33 @@ model ProduccionQuotation {
   @@index([applicationId])
   @@index([clientId])
   @@index([status])
+  @@index([parentQuotationId])
   @@map("produccion_quotations")
 }
 
 model ProduccionQuotationLine {
-  id          String  @id @default(uuid())
-  quotationId String  @map("quotation_id")
-  furnitureId String  @map("furniture_id")
-  quantity    Decimal @map("quantity") @db.Decimal(14, 4)
-  unitPrice   Decimal @map("unit_price") @db.Decimal(14, 2)
-  notes       String? @db.Text
+  id                   String   @id @default(uuid())
+  quotationId          String   @map("quotation_id")
+  furnitureId          String   @map("furniture_id")
+  quantity             Decimal  @map("quantity") @db.Decimal(14, 4)
+  unitPrice            Decimal  @map("unit_price") @db.Decimal(14, 2)
+  notes                String?  @db.Text
+  /// CATALOG | CUSTOM
+  kind                 String   @default("CATALOG") @map("kind")
+  /// Copia del nombre del mueble o descripción libre.
+  description          String   @default("") @map("description")
+  dimensionsText       String?  @map("dimensions_text")
+  utilityPercent       Decimal? @map("utility_percent") @db.Decimal(5, 2)
+  discountPercent      Decimal? @map("discount_percent") @db.Decimal(5, 2)
+  suggestedUnitPrice   Decimal? @map("suggested_unit_price") @db.Decimal(14, 2)
+  sortOrder            Int      @default(0) @map("sort_order")
+  /// Costo estimado unitario congelado (moneda base) = materiales + mano de obra + extras.
+  estMaterialsUnitCost Decimal? @map("est_materials_unit_cost") @db.Decimal(14, 4)
+  estLaborUnitCost     Decimal? @map("est_labor_unit_cost") @db.Decimal(14, 4)
+  estExtrasUnitCost    Decimal? @map("est_extras_unit_cost") @db.Decimal(14, 4)
+  estimatedUnitCost    Decimal? @map("estimated_unit_cost") @db.Decimal(14, 4)
+  /// true cuando el estimado se rellenó retroactivamente en la migración.
+  estimateBackfilled   Boolean  @default(false) @map("estimate_backfilled")
 
   quotation ProduccionQuotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   furniture ProduccionFurniture @relation(fields: [furnitureId], references: [id], onDelete: Restrict)
@@ -50,25 +87,38 @@ model ProduccionQuotationLine {
 }
 
 model ProduccionOrder {
-  id            String   @id @default(uuid())
-  applicationId String   @map("application_id")
-  clientId      String   @map("client_id")
-  quotationId   String?  @unique @map("quotation_id")
-  workOrderId   String?  @unique @map("work_order_id")
-  code          String   @map("code")
-  status        String   @map("status")
-  orderedAt     DateTime @map("ordered_at")
-  notes         String?  @db.Text
+  id                 String    @id @default(uuid())
+  applicationId      String    @map("application_id")
+  clientId           String    @map("client_id")
+  quotationId        String?   @unique @map("quotation_id")
+  workOrderId        String?   @unique @map("work_order_id")
+  code               String    @map("code")
+  status             String    @map("status")
+  orderedAt          DateTime  @map("ordered_at")
+  notes              String?   @db.Text
+  /// PEN | USD | EUR.
+  currency           String    @default("PEN") @map("currency")
+  /// Unidades de base por 1 unidad de la moneda del documento (obligatorio si currency ≠ base).
+  exchangeRate       Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  discountAmount     Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  igvEnabled         Boolean   @default(true) @map("igv_enabled")
+  igvPercent         Decimal   @default(18) @map("igv_percent") @db.Decimal(5, 2)
+  depositPercent     Decimal   @default(50) @map("deposit_percent") @db.Decimal(5, 2)
+  promisedDeliveryAt DateTime? @map("promised_delivery_at")
+  legacyCode         String?   @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  application Application           @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  client      Client                @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  quotation   ProduccionQuotation?  @relation(fields: [quotationId], references: [id], onDelete: SetNull)
-  workOrder   ProduccionWorkOrder?  @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
-  lines       ProduccionOrderLine[]
-  deliveries  ProduccionDelivery[]
+  application    Application               @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  client         Client                    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  quotation      ProduccionQuotation?      @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  workOrder      ProduccionWorkOrder?      @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  lines          ProduccionOrderLine[]
+  deliveries     ProduccionDelivery[]
+  payments       ProduccionOrderPayment[]
+  documents      ProduccionDocument[]
+  calendarEvents ProduccionCalendarEvent[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -81,15 +131,37 @@ model ProduccionOrder {
 }
 
 model ProduccionOrderLine {
-  id          String  @id @default(uuid())
-  orderId     String  @map("order_id")
-  furnitureId String  @map("furniture_id")
-  quantity    Decimal @map("quantity") @db.Decimal(14, 4)
-  unitPrice   Decimal @map("unit_price") @db.Decimal(14, 2)
-  notes       String? @db.Text
+  id                   String   @id @default(uuid())
+  orderId              String   @map("order_id")
+  furnitureId          String   @map("furniture_id")
+  quantity             Decimal  @map("quantity") @db.Decimal(14, 4)
+  unitPrice            Decimal  @map("unit_price") @db.Decimal(14, 2)
+  notes                String?  @db.Text
+  /// CATALOG | CUSTOM
+  kind                 String   @default("CATALOG") @map("kind")
+  /// Copia del nombre del mueble o descripción libre.
+  description          String   @default("") @map("description")
+  dimensionsText       String?  @map("dimensions_text")
+  utilityPercent       Decimal? @map("utility_percent") @db.Decimal(5, 2)
+  discountPercent      Decimal? @map("discount_percent") @db.Decimal(5, 2)
+  suggestedUnitPrice   Decimal? @map("suggested_unit_price") @db.Decimal(14, 2)
+  sortOrder            Int      @default(0) @map("sort_order")
+  /// Costo estimado unitario congelado (moneda base) = materiales + mano de obra + extras.
+  estMaterialsUnitCost Decimal? @map("est_materials_unit_cost") @db.Decimal(14, 4)
+  estLaborUnitCost     Decimal? @map("est_labor_unit_cost") @db.Decimal(14, 4)
+  estExtrasUnitCost    Decimal? @map("est_extras_unit_cost") @db.Decimal(14, 4)
+  estimatedUnitCost    Decimal? @map("estimated_unit_cost") @db.Decimal(14, 4)
+  /// true cuando el estimado se rellenó retroactivamente en la migración.
+  estimateBackfilled   Boolean  @default(false) @map("estimate_backfilled")
+  /// Línea que se vende desde stock de producto terminado (no genera OT).
+  fromStock            Boolean  @default(false) @map("from_stock")
+  /// Costo real unitario (base); para fromStock = finishedStockAvgCost al confirmar.
+  actualUnitCost       Decimal? @map("actual_unit_cost") @db.Decimal(14, 4)
 
-  order     ProduccionOrder     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  furniture ProduccionFurniture @relation(fields: [furnitureId], references: [id], onDelete: Restrict)
+  order          ProduccionOrder           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  furniture      ProduccionFurniture       @relation(fields: [furnitureId], references: [id], onDelete: Restrict)
+  deliveryLines  ProduccionDeliveryLine[]
+  workOrderLines ProduccionWorkOrderLine[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
@@ -102,22 +174,31 @@ model ProduccionOrderLine {
 }
 
 model ProduccionDelivery {
-  id            String    @id @default(uuid())
-  applicationId String    @map("application_id")
-  orderId       String    @map("order_id")
-  code          String    @map("code")
-  status        String    @map("status")
-  scheduledAt   DateTime? @map("scheduled_at")
-  deliveredAt   DateTime? @map("delivered_at")
-  address       String?   @db.Text
-  recipientName String?   @map("recipient_name")
-  notes         String?   @db.Text
+  id                    String    @id @default(uuid())
+  applicationId         String    @map("application_id")
+  orderId               String    @map("order_id")
+  code                  String    @map("code")
+  status                String    @map("status")
+  scheduledAt           DateTime? @map("scheduled_at")
+  deliveredAt           DateTime? @map("delivered_at")
+  address               String?   @db.Text
+  recipientName         String?   @map("recipient_name")
+  notes                 String?   @db.Text
+  /// DELIVERY | PICKUP | INSTALLATION
+  deliveryType          String    @default("DELIVERY") @map("delivery_type")
+  contactPhone          String?   @map("contact_phone")
+  /// En la moneda del pedido.
+  deliveryCost          Decimal?  @map("delivery_cost") @db.Decimal(14, 2)
+  signedGuideArchivoId  String?   @map("signed_guide_archivo_id")
+  balanceOverrideReason String?   @map("balance_override_reason") @db.Text
+  legacyCode            String?   @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  application Application     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  order       ProduccionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  application Application              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  order       ProduccionOrder          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  lines       ProduccionDeliveryLine[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -126,5 +207,60 @@ model ProduccionDelivery {
   @@index([applicationId])
   @@index([orderId])
   @@index([status])
+  @@index([signedGuideArchivoId])
   @@map("produccion_deliveries")
+}
+
+/// Pago de un pedido, en la moneda del pedido (sin TC propio).
+/// kind: DEPOSIT | PARTIAL | BALANCE | REFUND. status: PAID | VOID.
+model ProduccionOrderPayment {
+  id            String   @id @default(uuid())
+  applicationId String   @map("application_id")
+  orderId       String   @map("order_id")
+  kind          String   @map("kind")
+  amount        Decimal  @map("amount") @db.Decimal(14, 2)
+  currency      String   @default("PEN") @map("currency")
+  paidAt        DateTime @map("paid_at")
+  methodCode    String?  @map("method_code")
+  reference     String?  @map("reference")
+  /// Voucher (sin FK a GenArchivo).
+  archivoId     String?  @map("archivo_id")
+  notes         String?  @db.Text
+  status        String   @default("PAID") @map("status")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  order ProduccionOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([applicationId])
+  @@index([orderId])
+  @@index([status])
+  @@index([paidAt])
+  @@index([archivoId])
+  @@map("produccion_order_payments")
+}
+
+/// Entrega parcial: cantidad entregada por línea de pedido.
+model ProduccionDeliveryLine {
+  id          String  @id @default(uuid())
+  deliveryId  String  @map("delivery_id")
+  orderLineId String  @map("order_line_id")
+  quantity    Decimal @map("quantity") @db.Decimal(14, 4)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  delivery  ProduccionDelivery  @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  orderLine ProduccionOrderLine @relation(fields: [orderLineId], references: [id], onDelete: Cascade)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([deliveryId])
+  @@index([orderLineId])
+  @@map("produccion_delivery_lines")
 }

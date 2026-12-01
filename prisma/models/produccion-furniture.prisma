@@ -15,8 +15,26 @@ model ProduccionFurniture {
   notes             String? @db.Text
   isActive          Boolean @default(true) @map("is_active")
 
+  /// Mueble a medida (ficha privada ligada a una cotización).
+  isCustom               Boolean @default(false) @map("is_custom")
+  originQuotationId      String? @map("origin_quotation_id")
+  /// Copia del nombre del cliente para mostrar sin unir con Client.
+  customClientName       String? @map("custom_client_name")
+  /// PEN | USD | EUR.
+  referencePriceCurrency String  @default("PEN") @map("reference_price_currency")
+  /// Acabado / color.
+  finish                 String? @map("finish")
+  /// Material principal (texto).
+  material               String? @map("material")
+  /// Stock de producto terminado y su costo promedio ponderado (base).
+  finishedStockQty       Decimal @default(0) @map("finished_stock_qty") @db.Decimal(14, 4)
+  finishedStockAvgCost   Decimal @default(0) @map("finished_stock_avg_cost") @db.Decimal(14, 4)
+  legacyCode             String? @map("legacy_code")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  originQuotation ProduccionQuotation? @relation("ProduccionCustomFurnitureQuotation", fields: [originQuotationId], references: [id], onDelete: SetNull)
 
   application    Application                       @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   images         ProduccionFurnitureImage[]
@@ -27,6 +45,7 @@ model ProduccionFurniture {
   workOrderLines ProduccionWorkOrderLine[]
   quotationLines ProduccionQuotationLine[]
   orderLines     ProduccionOrderLine[]
+  documents      ProduccionDocument[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -35,6 +54,7 @@ model ProduccionFurniture {
   @@index([applicationId])
   @@index([category])
   @@index([isActive])
+  @@index([originQuotationId])
   @@map("produccion_furniture")
 }
 
@@ -65,8 +85,13 @@ model ProduccionFurnitureBomLine {
   quantity     Decimal  @map("quantity") @db.Decimal(14, 4)
   unitCost     Decimal? @map("unit_cost") @db.Decimal(14, 4)
   notes        String?  @db.Text
+  /// Vínculo a almacén (null = legado o servicio tercerizado).
+  materialId   String?  @map("material_id")
+  /// Override del % de desperdicio.
+  wastePercent Decimal? @map("waste_percent") @db.Decimal(5, 2)
 
   furniture ProduccionFurniture @relation(fields: [furnitureId], references: [id], onDelete: Cascade)
+  material  ProduccionMaterial? @relation(fields: [materialId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
@@ -74,5 +99,6 @@ model ProduccionFurnitureBomLine {
   updatedBy String?  @map("updated_by")
 
   @@index([furnitureId])
+  @@index([materialId])
   @@map("produccion_furniture_bom_lines")
 }

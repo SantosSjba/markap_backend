@@ -46,6 +46,7 @@ export interface CostingSnapshotDto {
   totalCost: number;
   referencePrice: number;
   marginPercent: number | null;
+  currency: string;
   createdAt: string;
 }
 
@@ -91,7 +92,42 @@ export interface CreateCostingSnapshotPayload {
   label?: string | null;
 }
 
+export interface FurnitureCostingInputs {
+  furnitureId: string;
+  settings: {
+    baseCurrency: string;
+    defaultUtilityPercent: number;
+    woodWastePercent: number;
+  };
+  bom: {
+    id: string;
+    materialId: string | null;
+    materialName: string;
+    unit: string;
+    quantity: number;
+    wastePercent: number | null;
+    /** Costo guardado en la línea (snapshot / manual). */
+    unitCost: number | null;
+    material: {
+      avgUnitCost: number;
+      unitCost: number;
+      categoryAppliesWaste: boolean;
+    } | null;
+  }[];
+  labor: { hours: number; hourlyRate: number }[];
+  extras: { amount: number }[];
+}
+
 export interface ProduccionFurnitureCostingRepository {
+  getCostingInputs(
+    furnitureId: string,
+    applicationSlug: string,
+  ): Promise<FurnitureCostingInputs | null>;
+  /** Varias fichas en una sola carga (requerimiento de materiales). */
+  getCostingInputsMany(
+    furnitureIds: string[],
+    applicationSlug: string,
+  ): Promise<Map<string, FurnitureCostingInputs>>;
   getCosting(
     furnitureId: string,
     applicationSlug: string,
@@ -105,6 +141,7 @@ export interface ProduccionFurnitureCostingRepository {
     furnitureId: string,
     applicationSlug: string,
     payload: CreateCostingSnapshotPayload,
+    totals: CostingTotalsDto,
   ): Promise<CostingSnapshotDto>;
   listSnapshots(
     furnitureId: string,

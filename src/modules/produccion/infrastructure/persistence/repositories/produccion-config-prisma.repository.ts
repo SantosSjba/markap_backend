@@ -2,16 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import {
+  PRODUCCION_DEFAULT_DOCUMENT_TYPES,
+  PRODUCCION_DEFAULT_PAYMENT_METHODS,
   PRODUCCION_DEFAULT_FURNITURE_CATEGORIES,
   PRODUCCION_DEFAULT_MATERIAL_CATEGORIES,
   PRODUCCION_DEFAULT_NUMBERING,
   PRODUCCION_DEFAULT_PRODUCTION_STAGES,
+  PRODUCCION_DEFAULT_SETTINGS,
   PRODUCCION_DEFAULT_UNITS,
   PRODUCCION_NUMBERING_SERIES_KEYS,
 } from '../../../domain/constants/produccion-config.defaults';
 import type {
   ProduccionAppSettingsDto,
   ProduccionConfigRepository,
+  ProduccionCurrencyCode,
+  ProduccionDocumentTypeInput,
+  ProduccionPaymentMethodInput,
   ProduccionFurnitureCategoryInput,
   ProduccionMaterialCategoryInput,
   ProduccionProductionStageInput,
@@ -67,6 +73,38 @@ export class ProduccionConfigPrismaRepository implements ProduccionConfigReposit
           code: c.code,
           label: c.label,
           sortOrder: c.sortOrder,
+          isActive: true,
+          appliesWaste: c.appliesWaste,
+        })),
+      });
+    }
+
+    const docTypeCount = await this.prisma.produccionDocumentTypeConfig.count({
+      where: { applicationId },
+    });
+    if (docTypeCount === 0) {
+      await this.prisma.produccionDocumentTypeConfig.createMany({
+        data: PRODUCCION_DEFAULT_DOCUMENT_TYPES.map((d) => ({
+          applicationId,
+          code: d.code,
+          label: d.label,
+          sortOrder: d.sortOrder,
+          isActive: true,
+        })),
+      });
+    }
+
+    const payMethodCount =
+      await this.prisma.produccionPaymentMethodConfig.count({
+        where: { applicationId },
+      });
+    if (payMethodCount === 0) {
+      await this.prisma.produccionPaymentMethodConfig.createMany({
+        data: PRODUCCION_DEFAULT_PAYMENT_METHODS.map((d) => ({
+          applicationId,
+          code: d.code,
+          label: d.label,
+          sortOrder: d.sortOrder,
           isActive: true,
         })),
       });
@@ -157,49 +195,111 @@ export class ProduccionConfigPrismaRepository implements ProduccionConfigReposit
     }
   }
 
-  async getSettings(applicationId: string): Promise<ProduccionAppSettingsDto> {
-    const row = await this.prisma.produccionAppSettings.findUnique({
-      where: { applicationId },
-    });
-    if (!row) {
-      return { igvPercent: 18, woodWastePercent: 10, quotationValidDays: 30 };
-    }
+  private mapSettings(row: {
+    igvPercent: Prisma.Decimal;
+    woodWastePercent: Prisma.Decimal;
+    quotationValidDays: number;
+    baseCurrency: string;
+    defaultQuoteCurrency: string;
+    defaultUtilityPercent: Prisma.Decimal;
+    defaultDepositPercent: Prisma.Decimal;
+    defaultLeadTimeDays: number;
+    pricesIncludeIgv: boolean;
+  }): ProduccionAppSettingsDto {
     return {
       igvPercent: num(row.igvPercent),
       woodWastePercent: num(row.woodWastePercent),
       quotationValidDays: row.quotationValidDays,
+      baseCurrency: row.baseCurrency as ProduccionCurrencyCode,
+      defaultQuoteCurrency: row.defaultQuoteCurrency as ProduccionCurrencyCode,
+      defaultUtilityPercent: num(row.defaultUtilityPercent),
+      defaultDepositPercent: num(row.defaultDepositPercent),
+      defaultLeadTimeDays: row.defaultLeadTimeDays,
+      pricesIncludeIgv: row.pricesIncludeIgv,
     };
+  }
+
+  async getSettings(applicationId: string): Promise<ProduccionAppSettingsDto> {
+    const row = await this.prisma.produccionAppSettings.findUnique({
+      where: { applicationId },
+    });
+    if (!row) return { ...PRODUCCION_DEFAULT_SETTINGS };
+    return this.mapSettings(row);
+  }
+
+  async hasBaseCurrencyDependents(applicationId: string): Promise<boolean> {
+    const [movement, quotation, order, workOrder] = await Promise.all([
+      this.prisma.produccionStockMovement.findFirst({
+        where: { material: { applicationId } },
+        select: { id: true },
+      }),
+      this.prisma.produccionQuotation.findFirst({
+        where: { applicationId },
+        select: { id: true },
+      }),
+      this.prisma.produccionOrder.findFirst({
+        where: { applicationId },
+        select: { id: true },
+      }),
+      this.prisma.produccionWorkOrder.findFirst({
+        where: { applicationId },
+        select: { id: true },
+      }),
+    ]);
+    return Boolean(movement || quotation || order || workOrder);
   }
 
   async updateSettings(
     applicationId: string,
     data: Partial<ProduccionAppSettingsDto>,
   ): Promise<ProduccionAppSettingsDto> {
+    const dec = (v: number) => new Prisma.Decimal(v);
+    const d = { ...PRODUCCION_DEFAULT_SETTINGS, ...data };
     const row = await this.prisma.produccionAppSettings.upsert({
       where: { applicationId },
       create: {
         applicationId,
-        igvPercent: new Prisma.Decimal(data.igvPercent ?? 18),
-        woodWastePercent: new Prisma.Decimal(data.woodWastePercent ?? 10),
-        quotationValidDays: data.quotationValidDays ?? 30,
+        igvPercent: dec(d.igvPercent),
+        woodWastePercent: dec(d.woodWastePercent),
+        quotationValidDays: d.quotationValidDays,
+        baseCurrency: d.baseCurrency,
+        defaultQuoteCurrency: d.defaultQuoteCurrency,
+        defaultUtilityPercent: dec(d.defaultUtilityPercent),
+        defaultDepositPercent: dec(d.defaultDepositPercent),
+        defaultLeadTimeDays: d.defaultLeadTimeDays,
+        pricesIncludeIgv: d.pricesIncludeIgv,
       },
       update: {
         ...(data.igvPercent !== undefined && {
-          igvPercent: new Prisma.Decimal(data.igvPercent),
+          igvPercent: dec(data.igvPercent),
         }),
         ...(data.woodWastePercent !== undefined && {
-          woodWastePercent: new Prisma.Decimal(data.woodWastePercent),
+          woodWastePercent: dec(data.woodWastePercent),
         }),
         ...(data.quotationValidDays !== undefined && {
           quotationValidDays: data.quotationValidDays,
         }),
+        ...(data.baseCurrency !== undefined && {
+          baseCurrency: data.baseCurrency,
+        }),
+        ...(data.defaultQuoteCurrency !== undefined && {
+          defaultQuoteCurrency: data.defaultQuoteCurrency,
+        }),
+        ...(data.defaultUtilityPercent !== undefined && {
+          defaultUtilityPercent: dec(data.defaultUtilityPercent),
+        }),
+        ...(data.defaultDepositPercent !== undefined && {
+          defaultDepositPercent: dec(data.defaultDepositPercent),
+        }),
+        ...(data.defaultLeadTimeDays !== undefined && {
+          defaultLeadTimeDays: data.defaultLeadTimeDays,
+        }),
+        ...(data.pricesIncludeIgv !== undefined && {
+          pricesIncludeIgv: data.pricesIncludeIgv,
+        }),
       },
     });
-    return {
-      igvPercent: num(row.igvPercent),
-      woodWastePercent: num(row.woodWastePercent),
-      quotationValidDays: row.quotationValidDays,
-    };
+    return this.mapSettings(row);
   }
 
   async listFurnitureCategories(applicationId: string) {
@@ -256,6 +356,7 @@ export class ProduccionConfigPrismaRepository implements ProduccionConfigReposit
             label: r.label.trim(),
             sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : i,
             isActive: r.isActive !== false,
+            appliesWaste: r.appliesWaste === true,
           })),
         });
       }
@@ -315,6 +416,66 @@ export class ProduccionConfigPrismaRepository implements ProduccionConfigReposit
     });
   }
 
+  async listDocumentTypes(applicationId: string) {
+    const rows = await this.prisma.produccionDocumentTypeConfig.findMany({
+      where: { applicationId },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return rows.map((r) => ProduccionConfigPrismaMapper.toDocumentType(r));
+  }
+
+  async replaceDocumentTypes(
+    applicationId: string,
+    rows: ProduccionDocumentTypeInput[],
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.produccionDocumentTypeConfig.deleteMany({
+        where: { applicationId },
+      });
+      if (rows.length) {
+        await tx.produccionDocumentTypeConfig.createMany({
+          data: rows.map((r, i) => ({
+            applicationId,
+            code: r.code.trim(),
+            label: r.label.trim(),
+            sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : i,
+            isActive: r.isActive !== false,
+          })),
+        });
+      }
+    });
+  }
+
+  async listPaymentMethods(applicationId: string) {
+    const rows = await this.prisma.produccionPaymentMethodConfig.findMany({
+      where: { applicationId },
+      orderBy: { sortOrder: 'asc' },
+    });
+    return rows.map((r) => ProduccionConfigPrismaMapper.toPaymentMethod(r));
+  }
+
+  async replacePaymentMethods(
+    applicationId: string,
+    rows: ProduccionPaymentMethodInput[],
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.produccionPaymentMethodConfig.deleteMany({
+        where: { applicationId },
+      });
+      if (rows.length) {
+        await tx.produccionPaymentMethodConfig.createMany({
+          data: rows.map((r, i) => ({
+            applicationId,
+            code: r.code.trim(),
+            label: r.label.trim(),
+            sortOrder: typeof r.sortOrder === 'number' ? r.sortOrder : i,
+            isActive: r.isActive !== false,
+          })),
+        });
+      }
+    });
+  }
+
   async listNumberingSeries(applicationId: string) {
     const rows = await this.prisma.produccionNumberingSeries.findMany({
       where: { applicationId },
@@ -360,6 +521,18 @@ export class ProduccionConfigPrismaRepository implements ProduccionConfigReposit
       ...row,
       lastNumber: row.lastNumber + 1,
     });
+  }
+
+  async allocateNextNumber(
+    applicationId: string,
+    seriesKey: string,
+  ): Promise<number> {
+    await this.ensureDefaults(applicationId);
+    const row = await this.prisma.produccionNumberingSeries.update({
+      where: { applicationId_seriesKey: { applicationId, seriesKey } },
+      data: { lastNumber: { increment: 1 } },
+    });
+    return row.lastNumber;
   }
 
   async allocateNextCode(

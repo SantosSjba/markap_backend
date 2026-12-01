@@ -15,6 +15,16 @@ export interface ProduccionMaterialListItem {
   currentStock: number;
   isActive: boolean;
   isLowStock: boolean;
+  /** Costo promedio ponderado (moneda base). */
+  avgUnitCost: number;
+  lastPurchaseCost: number | null;
+  lastPurchaseAt: string | null;
+  defaultSupplierId: string | null;
+  legacyCode: string | null;
+  /** Σ pendiente de consumir en OT PENDING|IN_PROGRESS. */
+  committed: number;
+  /** currentStock − committed. */
+  available: number;
   updatedAt: string;
 }
 
@@ -31,6 +41,8 @@ export interface CreateProduccionMaterialPayload {
   minStockQty?: number;
   isActive?: boolean;
   notes?: string | null;
+  defaultSupplierId?: string | null;
+  legacyCode?: string | null;
 }
 
 export interface UpdateProduccionMaterialPayload {
@@ -41,6 +53,8 @@ export interface UpdateProduccionMaterialPayload {
   minStockQty?: number;
   isActive?: boolean;
   notes?: string | null;
+  defaultSupplierId?: string | null;
+  legacyCode?: string | null;
 }
 
 export interface ListProduccionMaterialsFilters {
@@ -78,7 +92,16 @@ export interface ProduccionStockMovementDto {
   unitCost: number | null;
   reference: string | null;
   notes: string | null;
+  /** PURCHASE_RECEIPT | WORK_ORDER | ADJUSTMENT | MANUAL | RETURN */
+  sourceType: string;
+  sourceId: string | null;
+  totalCost: number;
   createdAt: string;
+}
+
+/** Respuesta de operaciones de salida/entrada: incluye advertencias (p. ej. stock negativo). */
+export interface ProduccionStockMovementResult extends ProduccionStockMovementDto {
+  warnings: string[];
 }
 
 export interface CreateProduccionStockMovementPayload {
@@ -97,6 +120,45 @@ export interface ListProduccionStockMovementsFilters {
   materialId?: string;
   movementType?: ProduccionStockMovementType;
   search?: string;
+  /** PURCHASE_RECEIPT | WORK_ORDER | ADJUSTMENT | MANUAL | RETURN */
+  sourceType?: string;
+  /** Día Lima `YYYY-MM-DD` (inclusive) sobre createdAt. */
+  from?: string;
+  /** Día Lima `YYYY-MM-DD` (inclusive) sobre createdAt. */
+  to?: string;
+}
+
+export const PRODUCCION_STOCK_SOURCE_TYPES = [
+  'PURCHASE_RECEIPT',
+  'WORK_ORDER',
+  'ADJUSTMENT',
+  'MANUAL',
+  'RETURN',
+] as const;
+
+export interface ProduccionMaterialSupplierInfo {
+  supplierId: string;
+  supplierName: string;
+  ruc: string;
+  defaultCurrency: string;
+  isActive: boolean;
+}
+
+export interface ProduccionMaterialSupplierLinks {
+  links: (ProduccionMaterialSupplierInfo & {
+    linkId: string;
+    supplierSku: string | null;
+    notes: string | null;
+  })[];
+  /** Proveedor por defecto del material (puede no tener vínculo). */
+  defaultSupplier: ProduccionMaterialSupplierInfo | null;
+}
+
+export interface ProduccionMaterialSupplierItem extends ProduccionMaterialSupplierInfo {
+  linkId: string | null;
+  supplierSku: string | null;
+  notes: string | null;
+  isDefault: boolean;
 }
 
 export interface ListProduccionStockMovementsResult {
@@ -130,5 +192,9 @@ export interface ProduccionMaterialRepository {
   createMovement(
     applicationSlug: string,
     payload: CreateProduccionStockMovementPayload,
-  ): Promise<ProduccionStockMovementDto>;
+  ): Promise<ProduccionStockMovementResult>;
+  /** Vínculos proveedor–material y proveedor por defecto. */
+  listSupplierLinks(
+    materialId: string,
+  ): Promise<ProduccionMaterialSupplierLinks>;
 }

@@ -11,12 +11,14 @@ import { ProduccionFurnitureBomLineDto } from './bom-line.dto';
 export class CreateProduccionFurnitureDto {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
-    code: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «código» debe ser un texto.' })
-        .min(1, { error: 'El campo «código» es demasiado corto.' }),
-    ),
+    code: z
+      .preprocess(
+        primitiveText,
+        z
+          .string({ error: 'El campo «código» debe ser un texto.' })
+          .min(1, { error: 'El campo «código» es demasiado corto.' }),
+      )
+      .optional(),
     name: z.preprocess(
       primitiveText,
       z
@@ -51,6 +53,17 @@ export class CreateProduccionFurnitureDto {
       .string({ error: 'El campo «technicalSheetUrl» debe ser un texto.' })
       .nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    finish: z
+      .string({ error: 'El campo «acabado» debe ser un texto.' })
+      .nullish(),
+    material: z
+      .string({ error: 'El campo «material» debe ser un texto.' })
+      .nullish(),
+    referencePriceCurrency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'La moneda debe ser PEN, USD o EUR.',
+      })
+      .nullish(),
     isActive: booleanInput.nullish(),
     imageUrls: z
       .array(z.string({ error: 'El campo «imageUrls» debe ser un texto.' }), {
@@ -65,8 +78,10 @@ export class CreateProduccionFurnitureDto {
       .nullish(),
   });
 
-  @ApiProperty()
-  code!: string;
+  @ApiPropertyOptional({
+    description: 'Si se omite se genera MUE-<CATEGORÍA>-nnnn.',
+  })
+  code?: string;
 
   @ApiProperty()
   name!: string;
@@ -94,6 +109,15 @@ export class CreateProduccionFurnitureDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional()
+  finish?: string | null;
+
+  @ApiPropertyOptional()
+  material?: string | null;
+
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  referencePriceCurrency?: 'PEN' | 'USD' | 'EUR' | null;
 
   @ApiPropertyOptional()
   isActive?: boolean;

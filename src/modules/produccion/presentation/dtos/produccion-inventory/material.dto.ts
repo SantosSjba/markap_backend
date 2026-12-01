@@ -60,6 +60,12 @@ export class CreateProduccionMaterialDto {
       .nullish(),
     isActive: booleanInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    defaultSupplierId: z
+      .string({ error: 'El campo «proveedor por defecto» debe ser un texto.' })
+      .nullish(),
+    legacyCode: z
+      .string({ error: 'El campo «código anterior» debe ser un texto.' })
+      .nullish(),
   });
 
   @ApiProperty()
@@ -85,6 +91,12 @@ export class CreateProduccionMaterialDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional()
+  defaultSupplierId?: string | null;
+
+  @ApiPropertyOptional()
+  legacyCode?: string | null;
 }
 
 export class UpdateProduccionMaterialDto {
@@ -141,6 +153,12 @@ export class UpdateProduccionMaterialDto {
       .nullish(),
     isActive: booleanInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    defaultSupplierId: z
+      .string({ error: 'El campo «proveedor por defecto» debe ser un texto.' })
+      .nullish(),
+    legacyCode: z
+      .string({ error: 'El campo «código anterior» debe ser un texto.' })
+      .nullish(),
   });
 
   @ApiPropertyOptional()
@@ -163,4 +181,10 @@ export class UpdateProduccionMaterialDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional()
+  defaultSupplierId?: string | null;
+
+  @ApiPropertyOptional()
+  legacyCode?: string | null;
 }

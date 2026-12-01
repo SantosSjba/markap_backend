@@ -1,30 +1,45 @@
 /// Producción en taller — órdenes de trabajo, etapas y consumo de materiales.
 
 model ProduccionWorkOrder {
-  id              String    @id @default(uuid())
-  applicationId   String    @map("application_id")
-  code            String    @map("code")
-  clientId        String?   @map("client_id")
-  status          String    @map("status")
-  priority        String    @default("NORMAL") @map("priority")
-  currentStageKey String?   @map("current_stage_key")
-  progressPercent Decimal   @default(0) @map("progress_percent") @db.Decimal(5, 2)
-  assignedTo      String?   @map("assigned_to")
-  scheduledStart  DateTime? @map("scheduled_start")
-  scheduledEnd    DateTime? @map("scheduled_end")
-  startedAt       DateTime? @map("started_at")
-  completedAt     DateTime? @map("completed_at")
-  notes           String?   @db.Text
+  id                     String    @id @default(uuid())
+  applicationId          String    @map("application_id")
+  code                   String    @map("code")
+  clientId               String?   @map("client_id")
+  status                 String    @map("status")
+  priority               String    @default("NORMAL") @map("priority")
+  currentStageKey        String?   @map("current_stage_key")
+  progressPercent        Decimal   @default(0) @map("progress_percent") @db.Decimal(5, 2)
+  assignedTo             String?   @map("assigned_to")
+  scheduledStart         DateTime? @map("scheduled_start")
+  scheduledEnd           DateTime? @map("scheduled_end")
+  startedAt              DateTime? @map("started_at")
+  completedAt            DateTime? @map("completed_at")
+  notes                  String?   @db.Text
+  /// ORDER | STOCK
+  kind                   String    @default("ORDER") @map("kind")
+  dueAt                  DateTime? @map("due_at")
+  /// Estimados congelados al crear la OT (moneda base).
+  estimatedMaterialsCost Decimal   @default(0) @map("estimated_materials_cost") @db.Decimal(14, 2)
+  estimatedLaborCost     Decimal   @default(0) @map("estimated_labor_cost") @db.Decimal(14, 2)
+  estimatedExtrasCost    Decimal   @default(0) @map("estimated_extras_cost") @db.Decimal(14, 2)
+  closedAt               DateTime? @map("closed_at")
+  legacyCode             String?   @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  application  Application                              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  client       Client?                                  @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  lines        ProduccionWorkOrderLine[]
-  stages       ProduccionWorkOrderStage[]
-  consumptions ProduccionWorkOrderMaterialConsumption[]
-  order        ProduccionOrder?
+  application    Application                              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  client         Client?                                  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  lines          ProduccionWorkOrderLine[]
+  stages         ProduccionWorkOrderStage[]
+  consumptions   ProduccionWorkOrderMaterialConsumption[]
+  order          ProduccionOrder?
+  materialLines  ProduccionWorkOrderMaterialLine[]
+  laborLogs      ProduccionWorkOrderLaborLog[]
+  expenses       ProduccionWorkOrderExpense[]
+  purchaseOrders ProduccionPurchaseOrder[]
+  documents      ProduccionDocument[]
+  calendarEvents ProduccionCalendarEvent[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -44,9 +59,16 @@ model ProduccionWorkOrderLine {
   furnitureId String  @map("furniture_id")
   quantity    Decimal @default(1) @map("quantity") @db.Decimal(14, 4)
   notes       String? @db.Text
+  orderLineId String? @map("order_line_id")
+  /// Copia del nombre/descripción.
+  description String  @default("") @map("description")
+  /// Cantidad producida (OT de stock / parciales).
+  producedQty Decimal @default(0) @map("produced_qty") @db.Decimal(14, 4)
 
-  workOrder ProduccionWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  furniture ProduccionFurniture @relation(fields: [furnitureId], references: [id], onDelete: Restrict)
+  workOrder     ProduccionWorkOrder               @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  furniture     ProduccionFurniture               @relation(fields: [furnitureId], references: [id], onDelete: Restrict)
+  orderLine     ProduccionOrderLine?              @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
+  materialLines ProduccionWorkOrderMaterialLine[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
@@ -55,6 +77,7 @@ model ProduccionWorkOrderLine {
 
   @@index([workOrderId])
   @@index([furnitureId])
+  @@index([orderLineId])
   @@map("produccion_work_order_lines")
 }
 
@@ -86,12 +109,15 @@ model ProduccionWorkOrderStage {
 
 /// Consumo de inventario vinculado a la OT.
 model ProduccionWorkOrderMaterialConsumption {
-  id          String   @id @default(uuid())
-  workOrderId String   @map("work_order_id")
-  materialId  String   @map("material_id")
-  quantity    Decimal  @map("quantity") @db.Decimal(14, 4)
-  notes       String?  @db.Text
-  consumedAt  DateTime @default(now()) @map("consumed_at")
+  id              String   @id @default(uuid())
+  workOrderId     String   @map("work_order_id")
+  materialId      String   @map("material_id")
+  quantity        Decimal  @map("quantity") @db.Decimal(14, 4)
+  notes           String?  @db.Text
+  consumedAt      DateTime @default(now()) @map("consumed_at")
+  /// Costo promedio (base) al momento de consumir.
+  unitCost        Decimal  @default(0) @map("unit_cost") @db.Decimal(14, 4)
+  stockMovementId String?  @map("stock_movement_id")
 
   workOrder ProduccionWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
   material  ProduccionMaterial  @relation(fields: [materialId], references: [id], onDelete: Restrict)
@@ -103,5 +129,94 @@ model ProduccionWorkOrderMaterialConsumption {
 
   @@index([workOrderId])
   @@index([materialId])
+  @@index([stockMovementId])
   @@map("produccion_work_order_material_consumptions")
+}
+
+/// Lista de materiales propia de la OT: copia de la BOM al crear la OT, luego editable.
+model ProduccionWorkOrderMaterialLine {
+  id              String  @id @default(uuid())
+  workOrderId     String  @map("work_order_id")
+  workOrderLineId String? @map("work_order_line_id")
+  materialId      String? @map("material_id")
+  description     String  @map("description")
+  unit            String  @map("unit")
+  /// BOM × cantidad × desperdicio.
+  plannedQty      Decimal @map("planned_qty") @db.Decimal(14, 4)
+  /// Costo unitario estimado (base) al copiar.
+  estUnitCost     Decimal @default(0) @map("est_unit_cost") @db.Decimal(14, 4)
+  sortOrder       Int     @default(0) @map("sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  workOrder     ProduccionWorkOrder      @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workOrderLine ProduccionWorkOrderLine? @relation(fields: [workOrderLineId], references: [id], onDelete: SetNull)
+  material      ProduccionMaterial?      @relation(fields: [materialId], references: [id], onDelete: Restrict)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([workOrderId])
+  @@index([workOrderLineId])
+  @@index([materialId])
+  @@map("produccion_work_order_material_lines")
+}
+
+/// Horas de mano de obra registradas en la OT.
+model ProduccionWorkOrderLaborLog {
+  id          String   @id @default(uuid())
+  workOrderId String   @map("work_order_id")
+  stageId     String?  @map("stage_id")
+  laborRateId String?  @map("labor_rate_id")
+  workerName  String   @map("worker_name")
+  workedAt    DateTime @map("worked_at")
+  hours       Decimal  @map("hours") @db.Decimal(10, 2)
+  /// Copia de la tarifa por hora al registrar (base).
+  hourlyRate  Decimal  @map("hourly_rate") @db.Decimal(14, 2)
+  notes       String?  @db.Text
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  workOrder ProduccionWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([workOrderId])
+  @@index([stageId])
+  @@index([laborRateId])
+  @@index([workedAt])
+  @@map("produccion_work_order_labor_logs")
+}
+
+/// Gastos extra de la OT (flete, tercerizado: tapicería, vidrio, laqueado externo).
+model ProduccionWorkOrderExpense {
+  id           String   @id @default(uuid())
+  workOrderId  String   @map("work_order_id")
+  description  String   @map("description")
+  amount       Decimal  @map("amount") @db.Decimal(14, 2)
+  /// PEN | USD | EUR.
+  currency     String   @default("PEN") @map("currency")
+  exchangeRate Decimal? @map("exchange_rate") @db.Decimal(12, 6)
+  incurredAt   DateTime @map("incurred_at")
+  supplierId   String?  @map("supplier_id")
+  /// Comprobante (sin FK a GenArchivo).
+  archivoId    String?  @map("archivo_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+
+  workOrder ProduccionWorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  supplier  ProduccionSupplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([workOrderId])
+  @@index([supplierId])
+  @@index([archivoId])
+  @@index([incurredAt])
+  @@map("produccion_work_order_expenses")
 }

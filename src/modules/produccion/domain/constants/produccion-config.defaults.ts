@@ -31,12 +31,29 @@ export const PRODUCCION_DEFAULT_FURNITURE_CATEGORIES = [
 ] as const;
 
 export const PRODUCCION_DEFAULT_MATERIAL_CATEGORIES = [
-  { code: 'tableros', label: 'Tableros', sortOrder: 0 },
-  { code: 'herrajes', label: 'Herrajes', sortOrder: 1 },
-  { code: 'adhesivos', label: 'Adhesivos', sortOrder: 2 },
-  { code: 'acabados', label: 'Acabados', sortOrder: 3 },
-  { code: 'otros', label: 'Otros', sortOrder: 4 },
+  { code: 'tableros', label: 'Tableros', sortOrder: 0, appliesWaste: true },
+  { code: 'herrajes', label: 'Herrajes', sortOrder: 1, appliesWaste: false },
+  { code: 'adhesivos', label: 'Adhesivos', sortOrder: 2, appliesWaste: false },
+  { code: 'acabados', label: 'Acabados', sortOrder: 3, appliesWaste: false },
+  { code: 'otros', label: 'Otros', sortOrder: 4, appliesWaste: false },
 ] as const;
+
+export const PRODUCCION_DEFAULT_DOCUMENT_TYPES = [
+  { code: 'plano', label: 'Plano', sortOrder: 0 },
+  { code: 'foto_avance', label: 'Foto de avance', sortOrder: 1 },
+  { code: 'guia_firmada', label: 'Guía firmada', sortOrder: 2 },
+  { code: 'ficha_tecnica', label: 'Ficha técnica', sortOrder: 3 },
+  { code: 'otro', label: 'Otro', sortOrder: 4 },
+] as const;
+
+export const PRODUCCION_DEFAULT_PAYMENT_METHODS = [
+  { code: 'efectivo', label: 'Efectivo', sortOrder: 0 },
+  { code: 'transferencia', label: 'Transferencia', sortOrder: 1 },
+  { code: 'yape_plin', label: 'Yape / Plin', sortOrder: 2 },
+  { code: 'tarjeta', label: 'Tarjeta', sortOrder: 3 },
+] as const;
+
+export const PRODUCCION_CURRENCY_CODES = ['PEN', 'USD', 'EUR'] as const;
 
 export const PRODUCCION_DEFAULT_UNITS = [
   { code: 'und', label: 'Unidad (und)', sortOrder: 0 },
@@ -79,3 +96,16 @@ export const PRODUCCION_DEFAULT_NUMBERING = [
     includeYear: true,
   },
 ] as const;
+
+/** Valores por defecto de los parámetros de Producción (§4.1 del diseño). */
+export const PRODUCCION_DEFAULT_SETTINGS = {
+  igvPercent: 18,
+  woodWastePercent: 10,
+  quotationValidDays: 15,
+  baseCurrency: 'PEN',
+  defaultQuoteCurrency: 'PEN',
+  defaultUtilityPercent: 30,
+  defaultDepositPercent: 50,
+  defaultLeadTimeDays: 20,
+  pricesIncludeIgv: false,
+} as const;

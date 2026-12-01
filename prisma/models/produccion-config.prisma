@@ -5,7 +5,17 @@ model ProduccionAppSettings {
   applicationId      String  @unique @map("application_id")
   igvPercent         Decimal @default(18) @map("igv_percent") @db.Decimal(5, 2)
   woodWastePercent   Decimal @default(10) @map("wood_waste_percent") @db.Decimal(5, 2)
-  quotationValidDays Int     @default(30) @map("quotation_valid_days")
+  quotationValidDays Int     @default(15) @map("quotation_valid_days")
+
+  /// Moneda base de costeo y valorización de almacén: PEN | USD | EUR.
+  baseCurrency          String  @default("PEN") @map("base_currency")
+  /// Moneda por defecto de cotizaciones: PEN | USD | EUR.
+  defaultQuoteCurrency  String  @default("PEN") @map("default_quote_currency")
+  defaultUtilityPercent Decimal @default(30) @map("default_utility_percent") @db.Decimal(5, 2)
+  defaultDepositPercent Decimal @default(50) @map("default_deposit_percent") @db.Decimal(5, 2)
+  defaultLeadTimeDays   Int     @default(20) @map("default_lead_time_days")
+  /// Fijo en false por decisión de diseño; columna por si cambia.
+  pricesIncludeIgv      Boolean @default(false) @map("prices_include_igv")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -46,6 +56,8 @@ model ProduccionMaterialCategoryConfig {
   label         String
   sortOrder     Int     @map("sort_order")
   isActive      Boolean @default(true) @map("is_active")
+  /// Si true, el % de desperdicio de madera se aplica a las líneas BOM de esta categoría.
+  appliesWaste  Boolean @default(false) @map("applies_waste")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -122,4 +134,46 @@ model ProduccionNumberingSeries {
   @@unique([applicationId, seriesKey])
   @@index([applicationId])
   @@map("produccion_numbering_series")
+}
+
+/// Tipos de documento de Producción (plano, foto de avance, guía firmada, ficha técnica, otro).
+/// `applicationId` es columna simple, sin relación Prisma (modelo nuevo).
+model ProduccionDocumentTypeConfig {
+  id            String  @id @default(uuid())
+  applicationId String  @map("application_id")
+  code          String
+  label         String
+  sortOrder     Int     @map("sort_order")
+  isActive      Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@unique([applicationId, code])
+  @@index([applicationId])
+  @@map("produccion_document_type_configs")
+}
+
+/// Métodos de pago (efectivo, transferencia, Yape/Plin, tarjeta).
+/// `applicationId` es columna simple, sin relación Prisma (modelo nuevo).
+model ProduccionPaymentMethodConfig {
+  id            String  @id @default(uuid())
+  applicationId String  @map("application_id")
+  code          String
+  label         String
+  sortOrder     Int     @map("sort_order")
+  isActive      Boolean @default(true) @map("is_active")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@unique([applicationId, code])
+  @@index([applicationId])
+  @@map("produccion_payment_method_configs")
 }

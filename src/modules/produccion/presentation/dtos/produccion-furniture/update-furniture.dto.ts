@@ -51,6 +51,17 @@ export class UpdateProduccionFurnitureDto {
       .string({ error: 'El campo «technicalSheetUrl» debe ser un texto.' })
       .nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    finish: z
+      .string({ error: 'El campo «acabado» debe ser un texto.' })
+      .nullish(),
+    material: z
+      .string({ error: 'El campo «material» debe ser un texto.' })
+      .nullish(),
+    referencePriceCurrency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'La moneda debe ser PEN, USD o EUR.',
+      })
+      .nullish(),
     isActive: booleanInput.nullish(),
     imageUrls: z
       .array(z.string({ error: 'El campo «imageUrls» debe ser un texto.' }), {
@@ -91,6 +102,15 @@ export class UpdateProduccionFurnitureDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional()
+  finish?: string | null;
+
+  @ApiPropertyOptional()
+  material?: string | null;
+
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  referencePriceCurrency?: 'PEN' | 'USD' | 'EUR' | null;
 
   @ApiPropertyOptional()
   isActive?: boolean;

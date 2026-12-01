@@ -18,6 +18,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { GetProduccionPurchaseOrderStatsUseCase } from '../../application/use-cases/produccion-reports/produccion-stats.use-cases';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { parseIntegerQuery } from '../../../../shared/utils/parse-integer-query.util';
 import {
@@ -52,6 +53,7 @@ export class ProduccionPurchaseOrdersController {
     private readonly receiveUc: ReceiveProduccionPurchaseOrderUseCase,
     private readonly cancelUc: CancelProduccionPurchaseOrderUseCase,
     private readonly deleteUc: DeleteProduccionPurchaseOrderUseCase,
+    private readonly statsUc: GetProduccionPurchaseOrderStatsUseCase,
   ) {}
 
   @Get()
@@ -63,6 +65,7 @@ export class ProduccionPurchaseOrdersController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('supplierId') supplierId?: string,
+    @Query('currency') currency?: string,
   ) {
     const validStatuses = [
       'DRAFT',
@@ -84,6 +87,9 @@ export class ProduccionPurchaseOrdersController {
       search: search?.trim() || undefined,
       status: statusFilter,
       supplierId: supplierId?.trim() || undefined,
+      currency: ['PEN', 'USD', 'EUR'].includes(currency ?? '')
+        ? currency
+        : undefined,
     });
   }
 
@@ -93,6 +99,15 @@ export class ProduccionPurchaseOrdersController {
     @Query('applicationSlug') applicationSlug?: string,
   ) {
     return this.createUc.execute(applicationSlug ?? 'produccion', dto);
+  }
+
+  @Get('stats')
+  @ApiOperation({
+    summary:
+      'KPIs: OC por estado, recibidas en el mes y pendiente por recibir por moneda',
+  })
+  stats() {
+    return this.statsUc.execute();
   }
 
   @Get(':id')

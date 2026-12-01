@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import type {
   CostingSnapshotDto,
+  FurnitureCostingInputs,
   CostingTotalsDto,
   CreateCostingSnapshotPayload,
   FurnitureCostingDetail,
@@ -114,6 +115,7 @@ export class ProduccionFurnitureCostingPrismaRepository implements ProduccionFur
         totalCost: num(sn.totalCost) ?? 0,
         referencePrice: num(sn.referencePrice) ?? 0,
         marginPercent: num(sn.marginPercent),
+        currency: sn.currency,
         createdAt: sn.createdAt.toISOString(),
       }),
     );
@@ -134,6 +136,91 @@ export class ProduccionFurnitureCostingPrismaRepository implements ProduccionFur
       ),
       recentSnapshots,
     };
+  }
+
+  async getCostingInputs(
+    furnitureId: string,
+    applicationSlug: string,
+  ): Promise<FurnitureCostingInputs | null> {
+    const map = await this.getCostingInputsMany([furnitureId], applicationSlug);
+    return map.get(furnitureId) ?? null;
+  }
+
+  /** Carga en bloque: una consulta de fichas y una de configuración por aplicación. */
+  async getCostingInputsMany(
+    furnitureIds: string[],
+    applicationSlug: string,
+  ): Promise<Map<string, FurnitureCostingInputs>> {
+    const out = new Map<string, FurnitureCostingInputs>();
+    const ids = [...new Set(furnitureIds)];
+    if (!ids.length) return out;
+    const rows = await this.prisma.produccionFurniture.findMany({
+      where: {
+        id: { in: ids },
+        application: { slug: applicationSlug.trim() },
+      },
+      include: {
+        bomLines: {
+          orderBy: { sortOrder: 'asc' },
+          include: { material: true },
+        },
+        laborEntries: { orderBy: { sortOrder: 'asc' } },
+        extraExpenses: { orderBy: { sortOrder: 'asc' } },
+      },
+    });
+    if (!rows.length) return out;
+
+    const appIds = [...new Set(rows.map((r) => r.applicationId))];
+    const [settingsRows, categories] = await Promise.all([
+      this.prisma.produccionAppSettings.findMany({
+        where: { applicationId: { in: appIds } },
+      }),
+      this.prisma.produccionMaterialCategoryConfig.findMany({
+        where: { applicationId: { in: appIds } },
+      }),
+    ]);
+
+    for (const row of rows) {
+      const settings = settingsRows.find(
+        (x) => x.applicationId === row.applicationId,
+      );
+      const appliesWaste = new Map(
+        categories
+          .filter((c) => c.applicationId === row.applicationId)
+          .map((c) => [c.code.toLowerCase(), c.appliesWaste]),
+      );
+      out.set(row.id, {
+        furnitureId: row.id,
+        settings: {
+          baseCurrency: settings?.baseCurrency ?? 'PEN',
+          defaultUtilityPercent: num(settings?.defaultUtilityPercent) ?? 30,
+          woodWastePercent: num(settings?.woodWastePercent) ?? 10,
+        },
+        bom: row.bomLines.map((bl) => ({
+          id: bl.id,
+          materialId: bl.materialId,
+          materialName: bl.materialName,
+          unit: bl.unit,
+          quantity: num(bl.quantity) ?? 0,
+          wastePercent: num(bl.wastePercent),
+          unitCost: num(bl.unitCost),
+          material: bl.material
+            ? {
+                avgUnitCost: num(bl.material.avgUnitCost) ?? 0,
+                unitCost: num(bl.material.unitCost) ?? 0,
+                categoryAppliesWaste:
+                  appliesWaste.get(bl.material.category.toLowerCase()) ?? false,
+              }
+            : null,
+        })),
+        labor: row.laborEntries.map((le) => ({
+          hours: num(le.hours) ?? 0,
+          hourlyRate: num(le.hourlyRate) ?? 0,
+        })),
+        extras: row.extraExpenses.map((e) => ({ amount: num(e.amount) ?? 0 })),
+      });
+    }
+    return out;
   }
 
   async getCosting(
@@ -230,13 +317,26 @@ export class ProduccionFurnitureCostingPrismaRepository implements ProduccionFur
     furnitureId: string,
     applicationSlug: string,
     payload: CreateCostingSnapshotPayload,
+    totals: CostingTotalsDto,
   ): Promise<CostingSnapshotDto> {
-    const detail = await this.getCosting(furnitureId, applicationSlug);
-    if (!detail) throw new Error('Mueble no encontrado.');
+    const detail = { totals };
+
+    const app = await this.prisma.application.findUnique({
+      where: { slug: applicationSlug.trim() },
+      select: { id: true },
+    });
+    const settings = app
+      ? await this.prisma.produccionAppSettings.findUnique({
+          where: { applicationId: app.id },
+          select: { baseCurrency: true },
+        })
+      : null;
+    const currency = settings?.baseCurrency ?? 'PEN';
 
     const row = await this.prisma.produccionFurnitureCostSnapshot.create({
       data: {
         furnitureId,
+        currency,
         label: payload.label?.trim() || null,
         materialsTotal: new Prisma.Decimal(detail.totals.materials),
         laborTotal: new Prisma.Decimal(detail.totals.labor),
@@ -259,6 +359,7 @@ export class ProduccionFurnitureCostingPrismaRepository implements ProduccionFur
       totalCost: detail.totals.totalCost,
       referencePrice: detail.totals.referencePrice,
       marginPercent: detail.totals.marginPercent,
+      currency: row.currency,
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -288,6 +389,7 @@ export class ProduccionFurnitureCostingPrismaRepository implements ProduccionFur
       totalCost: num(sn.totalCost) ?? 0,
       referencePrice: num(sn.referencePrice) ?? 0,
       marginPercent: num(sn.marginPercent),
+      currency: sn.currency,
       createdAt: sn.createdAt.toISOString(),
     }));
   }

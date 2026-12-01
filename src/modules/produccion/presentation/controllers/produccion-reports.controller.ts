@@ -7,7 +7,14 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
-import { GetProduccionReportsDashboardUseCase } from '../../application/use-cases/produccion-reports/get-produccion-reports-dashboard.use-case';
+import {
+  GetProduccionCollectionsReportUseCase,
+  GetProduccionInventoryReportUseCase,
+  GetProduccionProductionReportUseCase,
+  GetProduccionProfitabilityReportUseCase,
+  GetProduccionPurchasesReportUseCase,
+  GetProduccionSalesReportUseCase,
+} from '../../application/use-cases/produccion-reports/produccion-reports.use-cases';
 
 @ApiTags('Producción — Reportes')
 @RequiresApplication('produccion')
@@ -16,48 +23,77 @@ import { GetProduccionReportsDashboardUseCase } from '../../application/use-case
 @ApiBearerAuth('JWT-auth')
 export class ProduccionReportsController {
   constructor(
-    private readonly dashboardUc: GetProduccionReportsDashboardUseCase,
+    private readonly salesUc: GetProduccionSalesReportUseCase,
+    private readonly productionUc: GetProduccionProductionReportUseCase,
+    private readonly profitabilityUc: GetProduccionProfitabilityReportUseCase,
+    private readonly collectionsUc: GetProduccionCollectionsReportUseCase,
+    private readonly inventoryUc: GetProduccionInventoryReportUseCase,
+    private readonly purchasesUc: GetProduccionPurchasesReportUseCase,
   ) {}
 
-  @Get('dashboard')
+  @Get('sales')
   @ApiOperation({
     summary:
-      'Dashboard consolidado: producción, ventas, inventario valorizado y rentabilidad',
+      'Ventas: cotizado vs aceptado por moneda, serie mensual, por cliente y por categoría',
   })
-  @ApiQuery({
-    name: 'applicationSlug',
-    required: false,
-    description: 'Por defecto produccion',
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  sales(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.salesUc.execute(from, to);
+  }
+
+  @Get('production')
+  @ApiOperation({
+    summary:
+      'Producción: OT terminadas por mes, días promedio por etapa, a tiempo y atrasadas',
   })
-  @ApiQuery({
-    name: 'startDate',
-    required: false,
-    description: 'YYYY-MM-DD (UTC)',
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  production(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.productionUc.execute(from, to);
+  }
+
+  @Get('profitability')
+  @ApiOperation({
+    summary:
+      'Rentabilidad en moneda base: por pedido (estimado vs real) y por mueble',
   })
-  @ApiQuery({
-    name: 'endDate',
-    required: false,
-    description: 'YYYY-MM-DD (UTC)',
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  profitability(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.profitabilityUc.execute(from, to);
+  }
+
+  @Get('collections')
+  @ApiOperation({
+    summary:
+      'Cobranzas: cobrado y pendiente por moneda, antigüedad y principales deudores',
   })
-  @ApiQuery({ name: 'clientId', required: false })
-  @ApiQuery({
-    name: 'category',
-    required: false,
-    description: 'Categoría de mueble o material',
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  collections(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.collectionsUc.execute(from, to);
+  }
+
+  @Get('inventory')
+  @ApiOperation({
+    summary:
+      'Almacén: valorizado (costo promedio), bajo mínimo, consumo por material y rotación',
   })
-  dashboard(
-    @Query('applicationSlug') applicationSlug?: string,
-    @Query('startDate') startDate?: string,
-    @Query('endDate') endDate?: string,
-    @Query('clientId') clientId?: string,
-    @Query('category') category?: string,
-  ) {
-    return this.dashboardUc.execute(
-      applicationSlug,
-      startDate,
-      endDate,
-      clientId,
-      category,
-    );
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  inventory(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.inventoryUc.execute(from, to);
+  }
+
+  @Get('purchases')
+  @ApiOperation({
+    summary:
+      'Compras: recibido por proveedor y moneda, pendiente por recibir por moneda',
+  })
+  @ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })
+  @ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })
+  purchases(@Query('from') from?: string, @Query('to') to?: string) {
+    return this.purchasesUc.execute(from, to);
   }
 }

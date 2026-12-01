@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
   booleanInput,
+  numericValue,
   primitiveText,
 } from '../../../../../shared/presentation/validation/input-schemas';
 
@@ -36,6 +37,24 @@ export class CreateProduccionSupplierDto {
       .nullish(),
     isActive: booleanInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    defaultCurrency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'El campo «moneda» no es una opción permitida.',
+      })
+      .nullish(),
+    paymentTermsDays: z
+      .preprocess(
+        numericValue,
+        z
+          .number({
+            error: 'El campo «plazo de pago» debe ser un número válido.',
+          })
+          .int({ error: 'El campo «plazo de pago» debe ser un número entero.' })
+          .min(0, {
+            error: 'El campo «plazo de pago» es menor que el mínimo permitido.',
+          }),
+      )
+      .nullish(),
   });
 
   @ApiProperty()
@@ -58,6 +77,12 @@ export class CreateProduccionSupplierDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  defaultCurrency?: 'PEN' | 'USD' | 'EUR' | null;
+
+  @ApiPropertyOptional()
+  paymentTermsDays?: number | null;
 }
 
 export class UpdateProduccionSupplierDto {
@@ -95,6 +120,24 @@ export class UpdateProduccionSupplierDto {
       .nullish(),
     isActive: booleanInput.nullish(),
     notes: z.string({ error: 'El campo «notas» debe ser un texto.' }).nullish(),
+    defaultCurrency: z
+      .enum(['PEN', 'USD', 'EUR'], {
+        error: 'El campo «moneda» no es una opción permitida.',
+      })
+      .nullish(),
+    paymentTermsDays: z
+      .preprocess(
+        numericValue,
+        z
+          .number({
+            error: 'El campo «plazo de pago» debe ser un número válido.',
+          })
+          .int({ error: 'El campo «plazo de pago» debe ser un número entero.' })
+          .min(0, {
+            error: 'El campo «plazo de pago» es menor que el mínimo permitido.',
+          }),
+      )
+      .nullish(),
   });
 
   @ApiPropertyOptional()
@@ -117,6 +160,12 @@ export class UpdateProduccionSupplierDto {
 
   @ApiPropertyOptional()
   notes?: string | null;
+
+  @ApiPropertyOptional({ enum: ['PEN', 'USD', 'EUR'] })
+  defaultCurrency?: 'PEN' | 'USD' | 'EUR' | null;
+
+  @ApiPropertyOptional()
+  paymentTermsDays?: number | null;
 }
 
 export class LinkProduccionSupplierMaterialDto {

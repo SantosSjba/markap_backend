@@ -11,6 +11,7 @@ import {
   UpdateProduccionExtraCostCatalogUseCase,
 } from './application/use-cases/produccion-extra-cost-catalog/produccion-extra-cost-catalog.use-cases';
 import {
+  ComputeProduccionFurnitureCostingUseCase,
   CreateProduccionFurnitureCostingSnapshotUseCase,
   GetProduccionFurnitureCostingUseCase,
   ListProduccionFurnitureCostingSnapshotsUseCase,
@@ -22,6 +23,7 @@ import {
   GetProduccionFurnitureByIdUseCase,
   GetProduccionFurnitureStatsUseCase,
   ListProduccionFurnitureUseCase,
+  PromoteProduccionFurnitureUseCase,
   UpdateProduccionFurnitureUseCase,
 } from './application/use-cases/produccion-furniture/produccion-furniture.use-cases';
 import {
@@ -35,7 +37,7 @@ import {
   CreateProduccionMaterialUseCase,
   CreateProduccionStockMovementUseCase,
   DeleteProduccionMaterialUseCase,
-  GetProduccionInventoryStatsUseCase,
+  ListProduccionMaterialSuppliersUseCase,
   GetProduccionMaterialByIdUseCase,
   ListProduccionMaterialsUseCase,
   ListProduccionStockMovementsUseCase,
@@ -51,34 +53,71 @@ import {
   SendProduccionPurchaseOrderUseCase,
   UpdateProduccionPurchaseOrderUseCase,
 } from './application/use-cases/produccion-purchase-orders/produccion-purchase-orders.use-cases';
-import { GetProduccionReportsDashboardUseCase } from './application/use-cases/produccion-reports/get-produccion-reports-dashboard.use-case';
+import { GetProduccionDashboardUseCase } from './application/use-cases/produccion-reports/produccion-dashboard.use-case';
+import { ProduccionReportsSupport } from './application/use-cases/produccion-reports/produccion-reports.support';
+import {
+  GetProduccionCollectionsReportUseCase,
+  GetProduccionInventoryReportUseCase,
+  GetProduccionProductionReportUseCase,
+  GetProduccionProfitabilityReportUseCase,
+  GetProduccionPurchasesReportUseCase,
+  GetProduccionSalesReportUseCase,
+} from './application/use-cases/produccion-reports/produccion-reports.use-cases';
+import {
+  GetProduccionMaterialStatsUseCase,
+  GetProduccionOrderStatsUseCase,
+  GetProduccionPurchaseOrderStatsUseCase,
+  GetProduccionQuotationStatsUseCase,
+} from './application/use-cases/produccion-reports/produccion-stats.use-cases';
+import {
+  CancelProduccionDeliveryUseCase,
+  CreateProduccionDeliveryUseCase,
+  DeleteProduccionDeliveryUseCase,
+  GetProduccionDeliveryByIdUseCase,
+  ListProduccionDeliveriesUseCase,
+  MarkProduccionDeliveryDeliveredUseCase,
+  SetProduccionDeliverySignedGuideUseCase,
+  UpdateProduccionDeliveryUseCase,
+} from './application/use-cases/produccion-sales/produccion-deliveries.use-cases';
+import {
+  AddProduccionOrderLineUseCase,
+  CancelProduccionOrderUseCase,
+  ConfirmProduccionOrderUseCase,
+  CreateProduccionOrderPaymentUseCase,
+  CreateProduccionOrderUseCase,
+  CreateWorkOrderFromProduccionOrderUseCase,
+  DeleteProduccionOrderLineUseCase,
+  DeleteProduccionOrderUseCase,
+  GetProduccionOrderByIdUseCase,
+  GetProduccionOrderMaterialRequirementsUseCase,
+  ListProduccionOrderPaymentsUseCase,
+  ListProduccionOrdersUseCase,
+  MarkProduccionOrderReadyUseCase,
+  SuggestProduccionOrderPurchasesUseCase,
+  UpdateProduccionOrderLineUseCase,
+  UpdateProduccionOrderPaymentUseCase,
+  UpdateProduccionOrderUseCase,
+  VoidProduccionOrderPaymentUseCase,
+} from './application/use-cases/produccion-sales/produccion-orders.use-cases';
+import { ProduccionOrdersSupport } from './application/use-cases/produccion-sales/produccion-orders.support';
 import {
   AcceptProduccionQuotationUseCase,
-  CancelProduccionDeliveryUseCase,
-  CancelProduccionOrderUseCase,
-  CompleteProduccionDeliveryUseCase,
-  ConfirmProduccionOrderUseCase,
+  AddProduccionQuotationLineUseCase,
   ConvertProduccionQuotationToOrderUseCase,
-  CreateProduccionDeliveryUseCase,
-  CreateProduccionOrderUseCase,
   CreateProduccionQuotationUseCase,
-  CreateWorkOrderFromProduccionOrderUseCase,
-  DeleteProduccionDeliveryUseCase,
-  DeleteProduccionOrderUseCase,
+  CreateProduccionQuotationVersionUseCase,
+  DeleteProduccionQuotationLineUseCase,
   DeleteProduccionQuotationUseCase,
-  GetProduccionDeliveryByIdUseCase,
-  GetProduccionOrderByIdUseCase,
   GetProduccionQuotationByIdUseCase,
-  ListProduccionDeliveriesUseCase,
-  ListProduccionOrdersUseCase,
+  GetProduccionQuotationVersionsUseCase,
   ListProduccionQuotationsUseCase,
-  MarkProduccionOrderReadyUseCase,
   RejectProduccionQuotationUseCase,
+  ReorderProduccionQuotationLinesUseCase,
   SendProduccionQuotationUseCase,
-  UpdateProduccionDeliveryUseCase,
-  UpdateProduccionOrderUseCase,
+  UpdateProduccionQuotationLineUseCase,
   UpdateProduccionQuotationUseCase,
-} from './application/use-cases/produccion-sales/produccion-sales.use-cases';
+} from './application/use-cases/produccion-sales/produccion-quotations.use-cases';
+import { ProduccionQuotationsSupport } from './application/use-cases/produccion-sales/produccion-quotations.support';
 import { RenderProduccionQuotationHtmlUseCase } from './application/use-cases/produccion-sales/render-produccion-quotation-html.use-case';
 import {
   CreateProduccionSupplierUseCase,
@@ -91,17 +130,40 @@ import {
 } from './application/use-cases/produccion-suppliers/produccion-suppliers.use-cases';
 import {
   CancelProduccionWorkOrderUseCase,
-  CompleteProduccionWorkOrderUseCase,
+  CloseProduccionWorkOrderUseCase,
   ConsumeProduccionWorkOrderMaterialsUseCase,
   CreateProduccionWorkOrderUseCase,
   DeleteProduccionWorkOrderUseCase,
   GetProduccionWorkOrderByIdUseCase,
+  GetProduccionWorkOrderCostSummaryUseCase,
   GetProduccionWorkOrderStatsUseCase,
   ListProduccionWorkOrdersUseCase,
+  ProduccionWorkOrderExpensesUseCases,
+  ProduccionWorkOrderLaborLogsUseCases,
+  ProduccionWorkOrderMaterialLinesUseCases,
+  ProposeProduccionWorkOrderConsumptionUseCase,
+  ReturnProduccionWorkOrderMaterialsUseCase,
   StartProduccionWorkOrderUseCase,
   UpdateProduccionWorkOrderStageUseCase,
   UpdateProduccionWorkOrderUseCase,
 } from './application/use-cases/produccion-work-orders/produccion-work-orders.use-cases';
+import { ProduccionWorkOrdersSupport } from './application/use-cases/produccion-work-orders/produccion-work-orders.support';
+import {
+  GetProduccionCalendarUseCase,
+  ProduccionCalendarEventsUseCases,
+} from './application/use-cases/produccion-calendar/produccion-calendar.use-cases';
+import {
+  CreateProduccionDocumentUseCase,
+  DeleteProduccionDocumentUseCase,
+  GetProduccionDocumentUseCase,
+  ListProduccionDocumentsUseCase,
+  UpdateProduccionDocumentUseCase,
+} from './application/use-cases/produccion-documents/produccion-documents.use-cases';
+import {
+  ProduccionCalendarController,
+  ProduccionCalendarEventsController,
+} from './presentation/controllers/produccion-calendar.controller';
+import { ProduccionDocumentsController } from './presentation/controllers/produccion-documents.controller';
 import { ProduccionConfigController } from './presentation/controllers/produccion-config.controller';
 import { ProduccionDeliveriesController } from './presentation/controllers/produccion-deliveries.controller';
 import { ProduccionExtraCostsController } from './presentation/controllers/produccion-extra-costs.controller';
@@ -113,6 +175,7 @@ import { ProduccionOrdersController } from './presentation/controllers/produccio
 import { ProduccionPurchaseOrdersController } from './presentation/controllers/produccion-purchase-orders.controller';
 import { ProduccionQuotationsController } from './presentation/controllers/produccion-quotations.controller';
 import { ProduccionReportsController } from './presentation/controllers/produccion-reports.controller';
+import { ProduccionDashboardController } from './presentation/controllers/produccion-dashboard.controller';
 import { ProduccionStockMovementsController } from './presentation/controllers/produccion-stock-movements.controller';
 import { ProduccionSuppliersController } from './presentation/controllers/produccion-suppliers.controller';
 import { ProduccionWorkOrdersController } from './presentation/controllers/produccion-work-orders.controller';
@@ -132,7 +195,11 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     ProduccionOrdersController,
     ProduccionDeliveriesController,
     ProduccionReportsController,
+    ProduccionDashboardController,
     ProduccionConfigController,
+    ProduccionCalendarController,
+    ProduccionCalendarEventsController,
+    ProduccionDocumentsController,
   ],
   providers: [
     ProduccionConfigOperationsService,
@@ -142,6 +209,8 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     CreateProduccionFurnitureUseCase,
     UpdateProduccionFurnitureUseCase,
     DeleteProduccionFurnitureUseCase,
+    PromoteProduccionFurnitureUseCase,
+    ComputeProduccionFurnitureCostingUseCase,
     ListProduccionLaborRatesUseCase,
     GetProduccionLaborRateByIdUseCase,
     CreateProduccionLaborRateUseCase,
@@ -157,7 +226,7 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     CreateProduccionFurnitureCostingSnapshotUseCase,
     ListProduccionFurnitureCostingSnapshotsUseCase,
     ListProduccionMaterialsUseCase,
-    GetProduccionInventoryStatsUseCase,
+    ListProduccionMaterialSuppliersUseCase,
     GetProduccionMaterialByIdUseCase,
     CreateProduccionMaterialUseCase,
     UpdateProduccionMaterialUseCase,
@@ -179,6 +248,7 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     ReceiveProduccionPurchaseOrderUseCase,
     CancelProduccionPurchaseOrderUseCase,
     DeleteProduccionPurchaseOrderUseCase,
+    ProduccionWorkOrdersSupport,
     ListProduccionWorkOrdersUseCase,
     GetProduccionWorkOrderStatsUseCase,
     GetProduccionWorkOrderByIdUseCase,
@@ -186,12 +256,19 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     UpdateProduccionWorkOrderUseCase,
     StartProduccionWorkOrderUseCase,
     UpdateProduccionWorkOrderStageUseCase,
-    CompleteProduccionWorkOrderUseCase,
+    CloseProduccionWorkOrderUseCase,
     CancelProduccionWorkOrderUseCase,
     ConsumeProduccionWorkOrderMaterialsUseCase,
+    ReturnProduccionWorkOrderMaterialsUseCase,
+    ProposeProduccionWorkOrderConsumptionUseCase,
+    GetProduccionWorkOrderCostSummaryUseCase,
+    ProduccionWorkOrderMaterialLinesUseCases,
+    ProduccionWorkOrderLaborLogsUseCases,
+    ProduccionWorkOrderExpensesUseCases,
     DeleteProduccionWorkOrderUseCase,
     ListProduccionQuotationsUseCase,
     GetProduccionQuotationByIdUseCase,
+    GetProduccionQuotationVersionsUseCase,
     CreateProduccionQuotationUseCase,
     UpdateProduccionQuotationUseCase,
     SendProduccionQuotationUseCase,
@@ -199,24 +276,59 @@ import { ProduccionWorkOrdersController } from './presentation/controllers/produ
     RejectProduccionQuotationUseCase,
     ConvertProduccionQuotationToOrderUseCase,
     DeleteProduccionQuotationUseCase,
+    AddProduccionQuotationLineUseCase,
+    UpdateProduccionQuotationLineUseCase,
+    DeleteProduccionQuotationLineUseCase,
+    ReorderProduccionQuotationLinesUseCase,
+    CreateProduccionQuotationVersionUseCase,
+    ProduccionQuotationsSupport,
     RenderProduccionQuotationHtmlUseCase,
+    ProduccionOrdersSupport,
     ListProduccionOrdersUseCase,
     GetProduccionOrderByIdUseCase,
     CreateProduccionOrderUseCase,
     UpdateProduccionOrderUseCase,
+    AddProduccionOrderLineUseCase,
+    UpdateProduccionOrderLineUseCase,
+    DeleteProduccionOrderLineUseCase,
     ConfirmProduccionOrderUseCase,
     CreateWorkOrderFromProduccionOrderUseCase,
     MarkProduccionOrderReadyUseCase,
     CancelProduccionOrderUseCase,
     DeleteProduccionOrderUseCase,
+    ListProduccionOrderPaymentsUseCase,
+    CreateProduccionOrderPaymentUseCase,
+    UpdateProduccionOrderPaymentUseCase,
+    VoidProduccionOrderPaymentUseCase,
+    GetProduccionOrderMaterialRequirementsUseCase,
+    SuggestProduccionOrderPurchasesUseCase,
     ListProduccionDeliveriesUseCase,
     GetProduccionDeliveryByIdUseCase,
     CreateProduccionDeliveryUseCase,
     UpdateProduccionDeliveryUseCase,
-    CompleteProduccionDeliveryUseCase,
+    MarkProduccionDeliveryDeliveredUseCase,
     CancelProduccionDeliveryUseCase,
     DeleteProduccionDeliveryUseCase,
-    GetProduccionReportsDashboardUseCase,
+    SetProduccionDeliverySignedGuideUseCase,
+    ProduccionReportsSupport,
+    GetProduccionSalesReportUseCase,
+    GetProduccionProductionReportUseCase,
+    GetProduccionProfitabilityReportUseCase,
+    GetProduccionCollectionsReportUseCase,
+    GetProduccionInventoryReportUseCase,
+    GetProduccionPurchasesReportUseCase,
+    GetProduccionDashboardUseCase,
+    GetProduccionQuotationStatsUseCase,
+    GetProduccionOrderStatsUseCase,
+    GetProduccionPurchaseOrderStatsUseCase,
+    GetProduccionMaterialStatsUseCase,
+    GetProduccionCalendarUseCase,
+    ProduccionCalendarEventsUseCases,
+    ListProduccionDocumentsUseCase,
+    GetProduccionDocumentUseCase,
+    CreateProduccionDocumentUseCase,
+    UpdateProduccionDocumentUseCase,
+    DeleteProduccionDocumentUseCase,
   ],
   exports: [],
 })

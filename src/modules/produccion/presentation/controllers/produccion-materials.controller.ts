@@ -18,13 +18,14 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { GetProduccionMaterialStatsUseCase } from '../../application/use-cases/produccion-reports/produccion-stats.use-cases';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { parseIntegerQuery } from '../../../../shared/utils/parse-integer-query.util';
 import {
   CreateProduccionMaterialUseCase,
   DeleteProduccionMaterialUseCase,
-  GetProduccionInventoryStatsUseCase,
   GetProduccionMaterialByIdUseCase,
+  ListProduccionMaterialSuppliersUseCase,
   ListProduccionMaterialsUseCase,
   UpdateProduccionMaterialUseCase,
 } from '../../application/use-cases/produccion-materials/produccion-materials.use-cases';
@@ -41,7 +42,8 @@ import {
 export class ProduccionMaterialsController {
   constructor(
     private readonly listUc: ListProduccionMaterialsUseCase,
-    private readonly statsUc: GetProduccionInventoryStatsUseCase,
+    private readonly statsUc: GetProduccionMaterialStatsUseCase,
+    private readonly suppliersUc: ListProduccionMaterialSuppliersUseCase,
     private readonly getByIdUc: GetProduccionMaterialByIdUseCase,
     private readonly createUc: CreateProduccionMaterialUseCase,
     private readonly updateUc: UpdateProduccionMaterialUseCase,
@@ -75,9 +77,12 @@ export class ProduccionMaterialsController {
   }
 
   @Get('stats')
-  @ApiOperation({ summary: 'Estadísticas de inventario' })
-  stats(@Query('applicationSlug') applicationSlug?: string) {
-    return this.statsUc.execute(applicationSlug ?? 'produccion');
+  @ApiOperation({
+    summary:
+      'Estadísticas de inventario: activos, bajo mínimo, valor (costo promedio, base) y comprometidos',
+  })
+  stats() {
+    return this.statsUc.execute();
   }
 
   @Post()
@@ -94,6 +99,17 @@ export class ProduccionMaterialsController {
     @Query('applicationSlug') applicationSlug?: string,
   ) {
     return this.getByIdUc.execute(id, applicationSlug ?? 'produccion');
+  }
+
+  @Get(':id/suppliers')
+  @ApiOperation({
+    summary: 'Proveedores vinculados al material (y el por defecto)',
+  })
+  suppliers(
+    @Param('id') id: string,
+    @Query('applicationSlug') applicationSlug?: string,
+  ) {
+    return this.suppliersUc.execute(id, applicationSlug ?? 'produccion');
   }
 
   @Patch(':id')

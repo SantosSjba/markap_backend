@@ -19,7 +19,7 @@ type AdminUser = {
 
 /**
  * Datos demo del módulo Producción.
- * Orden: config → clientes → catálogo → costos → inventario → compras → OT → ventas.
+ * Orden: config → clientes → inventario → costos → catálogo (BOM vinculada) → compras → ventas → OT.
  */
 export async function seedDemoProduccion(
   prisma: SeedDb,
@@ -29,11 +29,11 @@ export async function seedDemoProduccion(
   logger.info({ event: 'seed.progress' }, '\n🏭 Demo Producción de muebles...');
   await seedProduccionConfig(prisma, appIdBySlug);
   await seedProduccionClients(prisma, appIdBySlug, adminUser);
-  await seedProduccionFurniture(prisma, appIdBySlug);
-  await seedProduccionCosts(prisma, appIdBySlug);
   await seedProduccionInventory(prisma, appIdBySlug);
+  await seedProduccionCosts(prisma, appIdBySlug);
+  await seedProduccionFurniture(prisma, appIdBySlug);
   await seedProduccionPurchases(prisma, appIdBySlug);
-  await seedProduccionWorkOrders(prisma, appIdBySlug);
   await seedProduccionSales(prisma, appIdBySlug);
+  await seedProduccionWorkOrders(prisma, appIdBySlug);
   logger.info({ event: 'seed.progress' }, '   ✅ Demo Producción completado');
 }

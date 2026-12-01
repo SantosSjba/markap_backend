@@ -13,8 +13,19 @@ model ProduccionMaterial {
   isActive      Boolean @default(true) @map("is_active")
   notes         String? @db.Text
 
+  /// Costo promedio ponderado (moneda base).
+  avgUnitCost       Decimal   @default(0) @map("avg_unit_cost") @db.Decimal(14, 4)
+  lastPurchaseCost  Decimal?  @map("last_purchase_cost") @db.Decimal(14, 4)
+  lastPurchaseAt    DateTime? @map("last_purchase_at")
+  defaultSupplierId String?   @map("default_supplier_id")
+  legacyCode        String?   @map("legacy_code")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  defaultSupplier        ProduccionSupplier?               @relation("ProduccionMaterialDefaultSupplier", fields: [defaultSupplierId], references: [id], onDelete: SetNull)
+  bomLines               ProduccionFurnitureBomLine[]
+  workOrderMaterialLines ProduccionWorkOrderMaterialLine[]
 
   application           Application                              @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   movements             ProduccionStockMovement[]
@@ -29,6 +40,7 @@ model ProduccionMaterial {
   @@index([applicationId])
   @@index([category])
   @@index([isActive])
+  @@index([defaultSupplierId])
   @@map("produccion_materials")
 }
 
@@ -42,6 +54,10 @@ model ProduccionStockMovement {
   unitCost     Decimal? @map("unit_cost") @db.Decimal(14, 4)
   reference    String?  @map("reference")
   notes        String?  @db.Text
+  /// PURCHASE_RECEIPT | WORK_ORDER | ADJUSTMENT | MANUAL | RETURN
+  sourceType   String   @default("MANUAL") @map("source_type")
+  sourceId     String?  @map("source_id")
+  totalCost    Decimal  @default(0) @map("total_cost") @db.Decimal(14, 2)
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -54,5 +70,6 @@ model ProduccionStockMovement {
   @@index([materialId])
   @@index([movementType])
   @@index([createdAt])
+  @@index([sourceType, sourceId])
   @@map("produccion_stock_movements")
 }

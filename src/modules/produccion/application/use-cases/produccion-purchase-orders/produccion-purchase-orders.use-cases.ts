@@ -6,6 +6,20 @@ import {
 } from '@nestjs/common';
 import type { ApplicationRepository } from '../../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
+import { PRODUCCION_NUMBERING_SERIES_KEYS } from '../../../domain/constants/produccion-config.defaults';
+import { resolvePurchaseOrderCurrency } from '../../../domain/purchasing/purchase-order-rules';
+import {
+  PRODUCCION_CONFIG_REPOSITORY,
+  type ProduccionConfigRepository,
+} from '../../../domain/repositories/produccion-config.repository';
+import {
+  PRODUCCION_SUPPLIER_REPOSITORY,
+  type ProduccionSupplierRepository,
+} from '../../../domain/repositories/produccion-supplier.repository';
+import {
+  buildProduccionCode,
+  codePartyFromName,
+} from '../../../domain/utils/produccion-code.util';
 import {
   PRODUCCION_PURCHASE_ORDER_REPOSITORY,
   type CreateProduccionPurchaseOrderPayload,
@@ -16,6 +30,8 @@ import {
 } from '../../../domain/repositories/produccion-purchase-order.repository';
 
 const SLUG = 'produccion';
+export const PURCHASE_ORDER_RATE_REQUIRED_MESSAGE =
+  'Indica el tipo de cambio de la orden de compra';
 
 function assertProduccion(slug: string) {
   if (slug.trim() !== SLUG) {
@@ -58,6 +74,10 @@ export class CreateProduccionPurchaseOrderUseCase {
     private readonly repo: ProduccionPurchaseOrderRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
+    @Inject(PRODUCCION_SUPPLIER_REPOSITORY)
+    private readonly suppliers: ProduccionSupplierRepository,
+    @Inject(PRODUCCION_CONFIG_REPOSITORY)
+    private readonly config: ProduccionConfigRepository,
   ) {}
 
   async execute(
@@ -68,7 +88,57 @@ export class CreateProduccionPurchaseOrderUseCase {
     const app = await this.applications.findBySlug(SLUG);
     if (!app?.id)
       throw new BadRequestException('Aplicación produccion no encontrada');
-    return this.repo.create(app.id, payload);
+
+    const supplier = await this.suppliers.findById(payload.supplierId, SLUG);
+    if (!supplier) throw new BadRequestException('Proveedor no encontrado');
+
+    await this.config.ensureDefaults(app.id);
+    const settings = await this.config.getSettings(app.id);
+    const resolved = resolvePurchaseOrderCurrency({
+      currency: payload.currency,
+      supplierDefaultCurrency: supplier.defaultCurrency,
+      baseCurrency: settings.baseCurrency,
+      exchangeRate: payload.exchangeRate,
+    });
+    if (resolved.missingRate)
+      throw new BadRequestException(PURCHASE_ORDER_RATE_REQUIRED_MESSAGE);
+
+    await this.repo.validateCreate(app.id, payload);
+    const code = await this.allocateCode(app.id, supplier.companyName);
+    return this.repo.create(app.id, {
+      ...payload,
+      code,
+      currency: resolved.currency,
+      exchangeRate: resolved.exchangeRate,
+      igvEnabled: payload.igvEnabled ?? true,
+    });
+  }
+
+  /** `OC-<año>-<PROVEEDOR>-nnnn` con el correlativo de la serie PURCHASE_ORDER. */
+  private async allocateCode(
+    applicationId: string,
+    supplierName: string,
+  ): Promise<string> {
+    const series = (await this.config.listNumberingSeries(applicationId)).find(
+      (x) => x.seriesKey === PRODUCCION_NUMBERING_SERIES_KEYS.PURCHASE_ORDER,
+    );
+    const party = codePartyFromName(supplierName, true);
+    for (let i = 0; i < 50; i++) {
+      const seq = await this.config.allocateNextNumber(
+        applicationId,
+        PRODUCCION_NUMBERING_SERIES_KEYS.PURCHASE_ORDER,
+      );
+      const code = buildProduccionCode({
+        prefix: series?.prefix ?? 'OC',
+        year: new Date().getFullYear(),
+        party,
+        seq,
+      });
+      if (!(await this.repo.codeExists(applicationId, code))) return code;
+    }
+    throw new BadRequestException(
+      'No se pudo generar un código de orden de compra libre',
+    );
   }
 }
 
@@ -77,6 +147,10 @@ export class UpdateProduccionPurchaseOrderUseCase {
   constructor(
     @Inject(PRODUCCION_PURCHASE_ORDER_REPOSITORY)
     private readonly repo: ProduccionPurchaseOrderRepository,
+    @Inject(APPLICATION_REPOSITORY)
+    private readonly applications: ApplicationRepository,
+    @Inject(PRODUCCION_CONFIG_REPOSITORY)
+    private readonly config: ProduccionConfigRepository,
   ) {}
 
   async execute(
@@ -87,7 +161,27 @@ export class UpdateProduccionPurchaseOrderUseCase {
     assertProduccion(applicationSlug);
     const exists = await this.repo.findById(id, SLUG);
     if (!exists) throw new NotFoundException('Orden de compra no encontrada');
-    return this.repo.update(id, payload);
+
+    const next = { ...payload };
+    if (payload.currency || payload.exchangeRate !== undefined) {
+      const app = await this.applications.findBySlug(SLUG);
+      if (!app?.id)
+        throw new BadRequestException('Aplicación produccion no encontrada');
+      const settings = await this.config.getSettings(app.id);
+      const resolved = resolvePurchaseOrderCurrency({
+        currency: payload.currency || exists.currency,
+        baseCurrency: settings.baseCurrency,
+        exchangeRate:
+          payload.exchangeRate !== undefined
+            ? payload.exchangeRate
+            : exists.exchangeRate,
+      });
+      if (resolved.missingRate)
+        throw new BadRequestException(PURCHASE_ORDER_RATE_REQUIRED_MESSAGE);
+      next.currency = resolved.currency;
+      next.exchangeRate = resolved.exchangeRate;
+    }
+    return this.repo.update(id, next);
   }
 }
 

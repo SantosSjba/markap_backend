@@ -1,6 +1,16 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import {
+  endOfLimaDayInstant,
+  startOfLimaDayInstant,
+} from '../../../../../shared/domain/utils/peru-date.util';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
+import {
+  computeCommittedByMaterial,
+  withAvailability,
+} from '../../../domain/inventory/committed-stock';
+import { planStockMovement } from '../../../domain/inventory/stock-ledger';
+import { round2 } from '../../../domain/utils/round';
 import type {
   CreateProduccionMaterialPayload,
   CreateProduccionStockMovementPayload,
@@ -10,8 +20,10 @@ import type {
   ListProduccionStockMovementsResult,
   ProduccionInventoryStats,
   ProduccionMaterialDetail,
+  ProduccionMaterialSupplierLinks,
   ProduccionMaterialRepository,
   ProduccionStockMovementDto,
+  ProduccionStockMovementResult,
   ProduccionStockMovementType,
   UpdateProduccionMaterialPayload,
 } from '../../../domain/repositories/produccion-material.repository';
@@ -30,18 +42,26 @@ function isLowStock(current: number, min: number): boolean {
 export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  private mapListItem(row: {
-    id: string;
-    code: string;
-    name: string;
-    category: string;
-    unit: string;
-    unitCost: Prisma.Decimal;
-    minStockQty: Prisma.Decimal;
-    currentStock: Prisma.Decimal;
-    isActive: boolean;
-    updatedAt: Date;
-  }) {
+  private mapListItem(
+    row: {
+      id: string;
+      code: string;
+      name: string;
+      category: string;
+      unit: string;
+      unitCost: Prisma.Decimal;
+      minStockQty: Prisma.Decimal;
+      currentStock: Prisma.Decimal;
+      isActive: boolean;
+      avgUnitCost: Prisma.Decimal;
+      lastPurchaseCost: Prisma.Decimal | null;
+      lastPurchaseAt: Date | null;
+      defaultSupplierId: string | null;
+      legacyCode: string | null;
+      updatedAt: Date;
+    },
+    committedQty?: number,
+  ) {
     const currentStock = num(row.currentStock);
     const minStockQty = num(row.minStockQty);
     return {
@@ -55,24 +75,65 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       currentStock,
       isActive: row.isActive,
       isLowStock: isLowStock(currentStock, minStockQty),
+      avgUnitCost: num(row.avgUnitCost),
+      lastPurchaseCost:
+        row.lastPurchaseCost != null ? num(row.lastPurchaseCost) : null,
+      lastPurchaseAt: row.lastPurchaseAt?.toISOString() ?? null,
+      defaultSupplierId: row.defaultSupplierId,
+      legacyCode: row.legacyCode,
+      ...withAvailability(currentStock, committedQty),
       updatedAt: row.updatedAt.toISOString(),
     };
   }
 
-  private mapDetail(row: {
-    id: string;
-    code: string;
-    name: string;
-    category: string;
-    unit: string;
-    unitCost: Prisma.Decimal;
-    minStockQty: Prisma.Decimal;
-    currentStock: Prisma.Decimal;
-    isActive: boolean;
-    notes: string | null;
-    updatedAt: Date;
-  }): ProduccionMaterialDetail {
-    return { ...this.mapListItem(row), notes: row.notes };
+  private mapDetail(
+    row: Parameters<ProduccionMaterialPrismaRepository['mapListItem']>[0] & {
+      notes: string | null;
+    },
+    committedQty?: number,
+  ): ProduccionMaterialDetail {
+    return { ...this.mapListItem(row, committedQty), notes: row.notes };
+  }
+
+  /** Comprometido = pendiente de consumir en OT PENDING|IN_PROGRESS (no se guarda). */
+  private async loadCommitted(
+    materialIds: string[],
+  ): Promise<Map<string, number>> {
+    if (!materialIds.length) return new Map();
+    const lines = await this.prisma.produccionWorkOrderMaterialLine.findMany({
+      where: {
+        materialId: { in: materialIds },
+        workOrder: { status: { in: ['PENDING', 'IN_PROGRESS'] } },
+      },
+      select: { workOrderId: true, materialId: true, plannedQty: true },
+    });
+    if (!lines.length) return new Map();
+    const consumptions =
+      await this.prisma.produccionWorkOrderMaterialConsumption.findMany({
+        where: {
+          materialId: { in: materialIds },
+          workOrderId: { in: [...new Set(lines.map((l) => l.workOrderId))] },
+        },
+        select: { workOrderId: true, materialId: true, quantity: true },
+      });
+    return computeCommittedByMaterial(
+      lines.flatMap((l) =>
+        l.materialId
+          ? [
+              {
+                workOrderId: l.workOrderId,
+                materialId: l.materialId,
+                plannedQty: num(l.plannedQty),
+              },
+            ]
+          : [],
+      ),
+      consumptions.map((c) => ({
+        workOrderId: c.workOrderId,
+        materialId: c.materialId,
+        quantity: num(c.quantity),
+      })),
+    );
   }
 
   private mapMovement(row: {
@@ -84,6 +145,9 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
     unitCost: Prisma.Decimal | null;
     reference: string | null;
     notes: string | null;
+    sourceType: string;
+    sourceId: string | null;
+    totalCost: Prisma.Decimal;
     createdAt: Date;
     material: { code: string; name: string };
   }): ProduccionStockMovementDto {
@@ -98,6 +162,9 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       unitCost: row.unitCost != null ? num(row.unitCost) : null,
       reference: row.reference,
       notes: row.notes,
+      sourceType: row.sourceType,
+      sourceId: row.sourceId,
+      totalCost: num(row.totalCost),
       createdAt: row.createdAt.toISOString(),
     };
   }
@@ -128,6 +195,7 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
           { code: { contains: q, mode: 'insensitive' } },
           { name: { contains: q, mode: 'insensitive' } },
           { category: { contains: q, mode: 'insensitive' } },
+          { legacyCode: { contains: q, mode: 'insensitive' } },
         ],
       });
     }
@@ -145,8 +213,9 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       const page = filters.page;
       const limit = filters.limit;
       const slice = filtered.slice((page - 1) * limit, page * limit);
+      const committed = await this.loadCommitted(slice.map((r) => r.id));
       return {
-        data: slice.map((r) => this.mapListItem(r)),
+        data: slice.map((r) => this.mapListItem(r, committed.get(r.id))),
         total: filtered.length,
         page,
         limit,
@@ -163,8 +232,9 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       this.prisma.produccionMaterial.count({ where }),
     ]);
 
+    const committed = await this.loadCommitted(rows.map((r) => r.id));
     return {
-      data: rows.map((r) => this.mapListItem(r)),
+      data: rows.map((r) => this.mapListItem(r, committed.get(r.id))),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -195,14 +265,14 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       const stock = num(r.currentStock);
       const min = num(r.minStockQty);
       if (isLowStock(stock, min)) lowStockCount += 1;
-      totalStockValue += stock * num(r.unitCost);
+      totalStockValue += stock * num(r.avgUnitCost);
     }
 
     return {
       totalMaterials: rows.length,
       activeMaterials,
       lowStockCount,
-      totalStockValue: Math.round(totalStockValue * 100) / 100,
+      totalStockValue: round2(totalStockValue),
     };
   }
 
@@ -220,7 +290,8 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       row.application.slug !== applicationSlug.trim()
     )
       return null;
-    return this.mapDetail(row);
+    const committed = await this.loadCommitted([row.id]);
+    return this.mapDetail(row, committed.get(row.id));
   }
 
   async create(
@@ -241,12 +312,15 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
         category: payload.category.trim(),
         unit: payload.unit.trim(),
         unitCost: new Prisma.Decimal(payload.unitCost ?? 0),
+        avgUnitCost: new Prisma.Decimal(payload.unitCost ?? 0),
         minStockQty: new Prisma.Decimal(payload.minStockQty ?? 0),
         isActive: payload.isActive ?? true,
         notes: payload.notes?.trim() || null,
+        defaultSupplierId: payload.defaultSupplierId || null,
+        legacyCode: payload.legacyCode?.trim() || null,
       },
     });
-    return this.mapDetail(row);
+    return this.mapDetail(row, 0);
   }
 
   async update(id: string, payload: UpdateProduccionMaterialPayload) {
@@ -262,12 +336,17 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
     if (payload.isActive !== undefined) patch.isActive = payload.isActive;
     if (payload.notes !== undefined)
       patch.notes = payload.notes?.trim() || null;
+    if (payload.defaultSupplierId !== undefined)
+      patch.defaultSupplierId = payload.defaultSupplierId || null;
+    if (payload.legacyCode !== undefined)
+      patch.legacyCode = payload.legacyCode?.trim() || null;
 
     const row = await this.prisma.produccionMaterial.update({
       where: { id },
       data: patch,
     });
-    return this.mapDetail(row);
+    const committed = await this.loadCommitted([row.id]);
+    return this.mapDetail(row, committed.get(row.id));
   }
 
   async delete(id: string): Promise<void> {
@@ -289,6 +368,14 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
     if (filters.materialId) andParts.push({ materialId: filters.materialId });
     if (filters.movementType)
       andParts.push({ movementType: filters.movementType });
+    if (filters.sourceType) andParts.push({ sourceType: filters.sourceType });
+    if (filters.from || filters.to)
+      andParts.push({
+        createdAt: {
+          ...(filters.from ? { gte: startOfLimaDayInstant(filters.from) } : {}),
+          ...(filters.to ? { lte: endOfLimaDayInstant(filters.to) } : {}),
+        },
+      });
     if (filters.search?.trim()) {
       const q = filters.search.trim();
       andParts.push({
@@ -321,16 +408,64 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
     };
   }
 
+  async listSupplierLinks(
+    materialId: string,
+  ): Promise<ProduccionMaterialSupplierLinks> {
+    const supplierSelect = {
+      id: true,
+      companyName: true,
+      ruc: true,
+      defaultCurrency: true,
+      isActive: true,
+    } as const;
+    const [links, material] = await Promise.all([
+      this.prisma.produccionSupplierMaterialLink.findMany({
+        where: { materialId },
+        include: { supplier: { select: supplierSelect } },
+      }),
+      this.prisma.produccionMaterial.findUnique({
+        where: { id: materialId },
+        select: { defaultSupplier: { select: supplierSelect } },
+      }),
+    ]);
+    const info = (s: {
+      id: string;
+      companyName: string;
+      ruc: string;
+      defaultCurrency: string;
+      isActive: boolean;
+    }) => ({
+      supplierId: s.id,
+      supplierName: s.companyName,
+      ruc: s.ruc,
+      defaultCurrency: s.defaultCurrency,
+      isActive: s.isActive,
+    });
+    return {
+      links: links.map((l) => ({
+        ...info(l.supplier),
+        linkId: l.id,
+        supplierSku: l.supplierSku,
+        notes: l.notes,
+      })),
+      defaultSupplier: material?.defaultSupplier
+        ? info(material.defaultSupplier)
+        : null,
+    };
+  }
+
   async createMovement(
     applicationSlug: string,
     payload: CreateProduccionStockMovementPayload,
-  ): Promise<ProduccionStockMovementDto> {
+  ): Promise<ProduccionStockMovementResult> {
     const type = payload.movementType;
     const qty = payload.quantity;
+    if (!['IN', 'OUT', 'ADJUST'].includes(type))
+      throw new BadRequestException('Tipo de movimiento inválido');
     if (!Number.isFinite(qty) || qty < 0)
       throw new BadRequestException('La cantidad debe ser positiva');
 
-    const row = await this.prisma.$transaction(async (tx) => {
+    const { row, warning } = await this.prisma.$transaction(async (tx) => {
       await lockProduccionMaterials(tx, [payload.materialId]);
       const material = await tx.produccionMaterial.findFirst({
         where: {
@@ -340,47 +475,39 @@ export class ProduccionMaterialPrismaRepository implements ProduccionMaterialRep
       });
       if (!material) throw new BadRequestException('Material no encontrado');
 
-      const current = num(material.currentStock);
-      let balanceAfter: number;
-      let movementQty: number;
-
-      if (type === 'IN') {
-        movementQty = qty;
-        balanceAfter = current + qty;
-      } else if (type === 'OUT') {
-        movementQty = qty;
-        balanceAfter = current - qty;
-        if (balanceAfter < 0) {
-          throw new BadRequestException('Stock insuficiente para la salida');
-        }
-      } else if (type === 'ADJUST') {
-        balanceAfter = qty;
-        movementQty = Math.abs(balanceAfter - current);
-      } else {
-        throw new BadRequestException('Tipo de movimiento inválido');
-      }
+      const plan = planStockMovement({
+        currentStock: num(material.currentStock),
+        avgUnitCost: num(material.avgUnitCost),
+        type,
+        quantity: qty,
+        unitCostBase: type === 'IN' ? (payload.unitCost ?? null) : null,
+        materialLabel: material.name,
+      });
 
       await tx.produccionMaterial.update({
         where: { id: material.id },
-        data: { currentStock: new Prisma.Decimal(balanceAfter) },
+        data: {
+          currentStock: new Prisma.Decimal(plan.stockAfter),
+          avgUnitCost: new Prisma.Decimal(plan.avgAfter),
+        },
       });
-      return tx.produccionStockMovement.create({
+      const created = await tx.produccionStockMovement.create({
         data: {
           materialId: material.id,
           movementType: type,
-          quantity: new Prisma.Decimal(movementQty),
-          balanceAfter: new Prisma.Decimal(balanceAfter),
-          unitCost:
-            payload.unitCost != null
-              ? new Prisma.Decimal(payload.unitCost)
-              : material.unitCost,
+          quantity: new Prisma.Decimal(plan.movementQty),
+          balanceAfter: new Prisma.Decimal(plan.stockAfter),
+          unitCost: new Prisma.Decimal(plan.unitCost),
+          totalCost: new Prisma.Decimal(plan.totalCost),
+          sourceType: type === 'ADJUST' ? 'ADJUSTMENT' : 'MANUAL',
           reference: payload.reference?.trim() || null,
           notes: payload.notes?.trim() || null,
         },
         include: { material: { select: { code: true, name: true } } },
       });
+      return { row: created, warning: plan.warning };
     });
 
-    return this.mapMovement(row);
+    return { ...this.mapMovement(row), warnings: warning ? [warning] : [] };
   }
 }

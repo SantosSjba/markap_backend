@@ -17,12 +17,16 @@ import {
 } from '@nestjs/swagger';
 import {
   FurnitureCategoriesDto,
-  MaterialCategoriesDto,
   ProduccionNumberingDto,
-  ProduccionSettingsDto,
   ProduccionUnitsDto,
   ProductionStagesDto,
 } from '../../../../shared/presentation/dtos/configuracion/produccion-config-requests.dto';
+import {
+  ProduccionDocumentTypesDto,
+  ProduccionMaterialCategoriesDto,
+  ProduccionPaymentMethodsDto,
+  ProduccionSettingsDto,
+} from '../dtos/produccion-config/produccion-config.dto';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ProduccionConfigOperationsService } from '../../application/services/produccion-config-operations.service';
 
@@ -49,7 +53,7 @@ export class ProduccionConfigController {
   @Put('settings')
   @ApiOperation({
     summary:
-      'Parámetros por defecto (IGV, desperdicio madera, vigencia cotización)',
+      'Parámetros por defecto (moneda base, IGV, desperdicio, utilidad, adelanto, vigencia y plazo)',
   })
   updateSettings(
     @Query('applicationSlug') applicationSlug: string | undefined,
@@ -73,7 +77,7 @@ export class ProduccionConfigController {
   @Put('material-categories')
   replaceMaterialCategories(
     @Query('applicationSlug') applicationSlug: string | undefined,
-    @Body() body: MaterialCategoriesDto,
+    @Body() body: ProduccionMaterialCategoriesDto,
   ) {
     return this.produccionConfig.replaceMaterialCategories(
       applicationSlug,
@@ -95,6 +99,38 @@ export class ProduccionConfigController {
     @Body() body: ProduccionUnitsDto,
   ) {
     return this.produccionConfig.replaceUnits(applicationSlug, body);
+  }
+
+  @Get('document-types')
+  @ApiOperation({ summary: 'Tipos de documento' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  listDocumentTypes(@Query('applicationSlug') applicationSlug?: string) {
+    return this.produccionConfig.listDocumentTypes(applicationSlug);
+  }
+
+  @Put('document-types')
+  @ApiOperation({ summary: 'Reemplazar tipos de documento' })
+  replaceDocumentTypes(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Body() body: ProduccionDocumentTypesDto,
+  ) {
+    return this.produccionConfig.replaceDocumentTypes(applicationSlug, body);
+  }
+
+  @Get('payment-methods')
+  @ApiOperation({ summary: 'Métodos de pago' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  listPaymentMethods(@Query('applicationSlug') applicationSlug?: string) {
+    return this.produccionConfig.listPaymentMethods(applicationSlug);
+  }
+
+  @Put('payment-methods')
+  @ApiOperation({ summary: 'Reemplazar métodos de pago' })
+  replacePaymentMethods(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Body() body: ProduccionPaymentMethodsDto,
+  ) {
+    return this.produccionConfig.replacePaymentMethods(applicationSlug, body);
   }
 
   @Patch('numbering/:seriesKey')

@@ -1,22 +1,29 @@
 /// Compras de producción — proveedores y órdenes de compra hacia inventario.
 
 model ProduccionSupplier {
-  id            String  @id @default(uuid())
-  applicationId String  @map("application_id")
-  companyName   String  @map("company_name")
-  ruc           String  @map("ruc")
-  contactName   String? @map("contact_name")
-  phone         String? @map("phone")
-  email         String? @map("email")
-  isActive      Boolean @default(true) @map("is_active")
-  notes         String? @db.Text
+  id               String  @id @default(uuid())
+  applicationId    String  @map("application_id")
+  companyName      String  @map("company_name")
+  ruc              String  @map("ruc")
+  contactName      String? @map("contact_name")
+  phone            String? @map("phone")
+  email            String? @map("email")
+  isActive         Boolean @default(true) @map("is_active")
+  notes            String? @db.Text
+  /// PEN | USD | EUR.
+  defaultCurrency  String  @default("PEN") @map("default_currency")
+  paymentTermsDays Int?    @map("payment_terms_days")
+  legacyCode       String? @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  application    Application                      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  materialLinks  ProduccionSupplierMaterialLink[]
-  purchaseOrders ProduccionPurchaseOrder[]
+  application         Application                      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  materialLinks       ProduccionSupplierMaterialLink[]
+  purchaseOrders      ProduccionPurchaseOrder[]
+  defaultForMaterials ProduccionMaterial[]             @relation("ProduccionMaterialDefaultSupplier")
+  workOrderExpenses   ProduccionWorkOrderExpense[]
+  documents           ProduccionDocument[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -59,6 +66,14 @@ model ProduccionPurchaseOrder {
   orderedAt     DateTime  @map("ordered_at")
   expectedAt    DateTime? @map("expected_at")
   notes         String?   @db.Text
+  /// PEN | USD | EUR.
+  currency      String    @default("PEN") @map("currency")
+  /// Unidades de base por 1 unidad de la moneda de la OC (obligatorio si currency ≠ base).
+  exchangeRate  Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  igvEnabled    Boolean   @default(true) @map("igv_enabled")
+  /// OC originada por el requerimiento de una OT.
+  workOrderId   String?   @map("work_order_id")
+  legacyCode    String?   @map("legacy_code")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -66,6 +81,7 @@ model ProduccionPurchaseOrder {
   application Application                   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   supplier    ProduccionSupplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   lines       ProduccionPurchaseOrderLine[]
+  workOrder   ProduccionWorkOrder?          @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
@@ -75,6 +91,7 @@ model ProduccionPurchaseOrder {
   @@index([supplierId])
   @@index([status])
   @@index([orderedAt])
+  @@index([workOrderId])
   @@map("produccion_purchase_orders")
 }
 

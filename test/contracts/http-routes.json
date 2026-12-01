@@ -5671,7 +5671,7 @@
     "method": "updateSettings",
     "decorators": [
       "Put('settings')",
-      "ApiOperation({\n    summary:\n      'Parámetros por defecto (IGV, desperdicio madera, vigencia cotización)',\n  })"
+      "ApiOperation({\n    summary:\n      'Parámetros por defecto (moneda base, IGV, desperdicio, utilidad, adelanto, vigencia y plazo)',\n  })"
     ]
   },
   {
@@ -5739,6 +5739,68 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "listDocumentTypes",
+    "decorators": [
+      "Get('document-types')",
+      "ApiOperation({ summary: 'Tipos de documento' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ProduccionConfigController",
+    "classDecorators": [
+      "ApiTags('Producción — Configuración')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "replaceDocumentTypes",
+    "decorators": [
+      "Put('document-types')",
+      "ApiOperation({ summary: 'Reemplazar tipos de documento' })"
+    ]
+  },
+  {
+    "controller": "ProduccionConfigController",
+    "classDecorators": [
+      "ApiTags('Producción — Configuración')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listPaymentMethods",
+    "decorators": [
+      "Get('payment-methods')",
+      "ApiOperation({ summary: 'Métodos de pago' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ProduccionConfigController",
+    "classDecorators": [
+      "ApiTags('Producción — Configuración')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "replacePaymentMethods",
+    "decorators": [
+      "Put('payment-methods')",
+      "ApiOperation({ summary: 'Reemplazar métodos de pago' })"
+    ]
+  },
+  {
+    "controller": "ProduccionConfigController",
+    "classDecorators": [
+      "ApiTags('Producción — Configuración')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "patchNumbering",
     "decorators": [
       "Patch('numbering/:seriesKey')",
@@ -5768,11 +5830,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "list",
     "decorators": [
-      "Get()"
+      "Get()",
+      "ApiOperation({ summary: 'Listar entregas' })"
     ]
   },
   {
@@ -5782,11 +5846,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "create",
     "decorators": [
-      "Post()"
+      "Post()",
+      "ApiOperation({ summary: 'Programar entrega (parcial) de un pedido' })"
     ]
   },
   {
@@ -5796,6 +5862,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "getById",
@@ -5810,11 +5877,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "update",
     "decorators": [
-      "Patch(':id')"
+      "Patch(':id')",
+      "ApiOperation({ summary: 'Editar entrega programada (lines reemplaza)' })"
     ]
   },
   {
@@ -5824,12 +5893,29 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "markDelivered",
+    "decorators": [
+      "Post(':id/mark-delivered')",
+      "ApiOperation({\n    summary:\n      'Marcar entregada (con saldo exige balanceOverrideReason; si falta responde 409 requiresBalanceOverride)',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionDeliveriesController",
+    "classDecorators": [
+      "ApiTags('Producción — Entregas')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-deliveries')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "complete",
     "decorators": [
       "Post(':id/complete')",
-      "ApiOperation({ summary: 'Confirmar entrega realizada' })"
+      "ApiOperation({\n    summary: 'Alias de mark-delivered sin cuerpo (compatibilidad)',\n  })"
     ]
   },
   {
@@ -5839,6 +5925,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "cancel",
@@ -5853,6 +5940,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-deliveries')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "delete",
@@ -6014,7 +6102,8 @@
       "ApiQuery({ name: 'limit', required: false })",
       "ApiQuery({ name: 'search', required: false })",
       "ApiQuery({ name: 'category', required: false })",
-      "ApiQuery({ name: 'isActive', required: false })"
+      "ApiQuery({ name: 'isActive', required: false })",
+      "ApiQuery({ name: 'includeCustom', required: false })"
     ]
   },
   {
@@ -6046,6 +6135,40 @@
     "decorators": [
       "Post()",
       "ApiOperation({ summary: 'Crear mueble en catálogo' })"
+    ]
+  },
+  {
+    "controller": "ProduccionFurnitureController",
+    "classDecorators": [
+      "ApiTags('Producción — Catálogo de muebles')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-furniture')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "costing",
+    "decorators": [
+      "Get(':id/costing')",
+      "ApiOperation({\n    summary: 'Costeo y precio sugerido de un mueble (utilidad y moneda)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'utility', required: false })",
+      "ApiQuery({ name: 'currency', required: false })",
+      "ApiQuery({ name: 'exchangeRate', required: false })"
+    ]
+  },
+  {
+    "controller": "ProduccionFurnitureController",
+    "classDecorators": [
+      "ApiTags('Producción — Catálogo de muebles')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-furniture')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "promote",
+    "decorators": [
+      "Post(':id/promote')",
+      "ApiOperation({ summary: 'Guardar mueble a medida en el catálogo' })"
     ]
   },
   {
@@ -6196,7 +6319,7 @@
     "method": "stats",
     "decorators": [
       "Get('stats')",
-      "ApiOperation({ summary: 'Estadísticas de inventario' })"
+      "ApiOperation({\n    summary:\n      'Estadísticas de inventario: activos, bajo mínimo, valor (costo promedio, base) y comprometidos',\n  })"
     ]
   },
   {
@@ -6258,17 +6381,34 @@
     ]
   },
   {
+    "controller": "ProduccionMaterialsController",
+    "classDecorators": [
+      "ApiTags('Producción — Inventario (materiales)')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-materials')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "suppliers",
+    "decorators": [
+      "Get(':id/suppliers')",
+      "ApiOperation({\n    summary: 'Proveedores vinculados al material (y el por defecto)',\n  })"
+    ]
+  },
+  {
     "controller": "ProduccionOrdersController",
     "classDecorators": [
       "ApiTags('Producción — Pedidos')",
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "list",
     "decorators": [
-      "Get()"
+      "Get()",
+      "ApiOperation({ summary: 'Listar pedidos' })"
     ]
   },
   {
@@ -6278,11 +6418,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "create",
     "decorators": [
-      "Post()"
+      "Post()",
+      "ApiOperation({ summary: 'Crear pedido directo (sin cotización)' })"
     ]
   },
   {
@@ -6292,6 +6434,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "getById",
@@ -6306,6 +6449,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "update",
@@ -6320,12 +6464,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "confirm",
+    "method": "addLine",
     "decorators": [
-      "Post(':id/confirm')",
-      "ApiOperation({ summary: 'Confirmar pedido' })"
+      "Post(':id/lines')",
+      "ApiOperation({ summary: 'Agregar línea (solo pedido pendiente)' })"
     ]
   },
   {
@@ -6335,6 +6480,53 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateLine",
+    "decorators": [
+      "Patch(':id/lines/:lineId')"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteLine",
+    "decorators": [
+      "Delete(':id/lines/:lineId')"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "confirm",
+    "decorators": [
+      "Post(':id/confirm')",
+      "ApiOperation({\n    summary: 'Confirmar pedido (congela costos estimados y costo de stock)',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "createWorkOrder",
@@ -6350,6 +6542,7 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "markReady",
@@ -6365,11 +6558,13 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "cancel",
     "decorators": [
-      "Post(':id/cancel')"
+      "Post(':id/cancel')",
+      "ApiOperation({\n    summary:\n      'Cancelar pedido (con cobros exige refundDecision; si falta responde 409 requiresRefundDecision)',\n  })"
     ]
   },
   {
@@ -6379,6 +6574,102 @@
       "RequiresApplication('produccion')",
       "Controller('produccion-orders')",
       "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listPayments",
+    "decorators": [
+      "Get(':id/payments')",
+      "ApiOperation({ summary: 'Pagos del pedido con balance' })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "createPayment",
+    "decorators": [
+      "Post(':id/payments')",
+      "ApiOperation({ summary: 'Registrar pago (en la moneda del pedido)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updatePayment",
+    "decorators": [
+      "Patch(':id/payments/:paymentId')"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "voidPayment",
+    "decorators": [
+      "Post(':id/payments/:paymentId/void')",
+      "ApiOperation({ summary: 'Anular pago (queda como VOID, no se borra)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "materialRequirements",
+    "decorators": [
+      "Get(':id/material-requirements')",
+      "ApiOperation({\n    summary:\n      'Requerimiento de materiales: necesario, stock, comprometido y faltante',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "purchaseSuggestion",
+    "decorators": [
+      "Post(':id/purchase-suggestion')",
+      "ApiOperation({\n    summary: 'Crear OC en borrador por proveedor para el faltante',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
       "ApiBearerAuth('JWT-auth')"
     ],
     "method": "delete",
@@ -6386,6 +6677,22 @@
       "Delete(':id')",
       "HttpCode(HttpStatus.NO_CONTENT)",
       "ApiResponse({ status: 204 })"
+    ]
+  },
+  {
+    "controller": "ProduccionOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Pedidos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({\n    summary:\n      'KPIs: activos, en producción, listos, atrasados y por cobrar por moneda',\n  })"
     ]
   },
   {
@@ -6507,6 +6814,21 @@
     ]
   },
   {
+    "controller": "ProduccionPurchaseOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Compras (órdenes)')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-purchase-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({\n    summary:\n      'KPIs: OC por estado, recibidas en el mes y pendiente por recibir por moneda',\n  })"
+    ]
+  },
+  {
     "controller": "ProduccionQuotationsController",
     "classDecorators": [
       "ApiTags('Producción — Cotizaciones')",
@@ -6589,6 +6911,66 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "reorderLines",
+    "decorators": [
+      "Post(':id/lines/reorder')",
+      "ApiOperation({ summary: 'Reordenar líneas de la cotización' })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "addLine",
+    "decorators": [
+      "Post(':id/lines')",
+      "ApiOperation({\n    summary: 'Agregar línea (CATALOG o CUSTOM: crea la ficha a medida)',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateLine",
+    "decorators": [
+      "Patch(':id/lines/:lineId')",
+      "ApiOperation({ summary: 'Editar línea de la cotización' })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteLine",
+    "decorators": [
+      "Delete(':id/lines/:lineId')",
+      "ApiOperation({ summary: 'Eliminar línea de la cotización' })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "send",
     "decorators": [
       "Post(':id/send')",
@@ -6607,7 +6989,7 @@
     "method": "accept",
     "decorators": [
       "Post(':id/accept')",
-      "ApiOperation({ summary: 'Marcar cotización como aceptada' })"
+      "ApiOperation({\n    summary:\n      'Aceptar cotización: congela costos y opcionalmente crea el pedido',\n  })"
     ]
   },
   {
@@ -6621,7 +7003,23 @@
     ],
     "method": "reject",
     "decorators": [
-      "Post(':id/reject')"
+      "Post(':id/reject')",
+      "ApiOperation({ summary: 'Rechazar cotización con motivo' })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "newVersion",
+    "decorators": [
+      "Post(':id/new-version')",
+      "ApiOperation({\n    summary: 'Nueva versión en borrador (clona las fichas a medida)',\n  })"
     ]
   },
   {
@@ -6656,6 +7054,38 @@
     ]
   },
   {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "stats",
+    "decorators": [
+      "Get('stats')",
+      "ApiOperation({\n    summary:\n      'KPIs: abiertas, enviadas, aceptadas en el periodo, tasa de aceptación y cartera por moneda',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionQuotationsController",
+    "classDecorators": [
+      "ApiTags('Producción — Cotizaciones')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-quotations')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "versions",
+    "decorators": [
+      "Get(':id/versions')",
+      "ApiOperation({ summary: 'Cadena completa de versiones de la cotización' })"
+    ]
+  },
+  {
     "controller": "ProduccionReportsController",
     "classDecorators": [
       "ApiTags('Producción — Reportes')",
@@ -6664,15 +7094,97 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
-    "method": "dashboard",
+    "method": "sales",
     "decorators": [
-      "Get('dashboard')",
-      "ApiOperation({\n    summary:\n      'Dashboard consolidado: producción, ventas, inventario valorizado y rentabilidad',\n  })",
-      "ApiQuery({\n    name: 'applicationSlug',\n    required: false,\n    description: 'Por defecto produccion',\n  })",
-      "ApiQuery({\n    name: 'startDate',\n    required: false,\n    description: 'YYYY-MM-DD (UTC)',\n  })",
-      "ApiQuery({\n    name: 'endDate',\n    required: false,\n    description: 'YYYY-MM-DD (UTC)',\n  })",
-      "ApiQuery({ name: 'clientId', required: false })",
-      "ApiQuery({\n    name: 'category',\n    required: false,\n    description: 'Categoría de mueble o material',\n  })"
+      "Get('sales')",
+      "ApiOperation({\n    summary:\n      'Ventas: cotizado vs aceptado por moneda, serie mensual, por cliente y por categoría',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionReportsController",
+    "classDecorators": [
+      "ApiTags('Producción — Reportes')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "production",
+    "decorators": [
+      "Get('production')",
+      "ApiOperation({\n    summary:\n      'Producción: OT terminadas por mes, días promedio por etapa, a tiempo y atrasadas',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionReportsController",
+    "classDecorators": [
+      "ApiTags('Producción — Reportes')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "profitability",
+    "decorators": [
+      "Get('profitability')",
+      "ApiOperation({\n    summary:\n      'Rentabilidad en moneda base: por pedido (estimado vs real) y por mueble',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionReportsController",
+    "classDecorators": [
+      "ApiTags('Producción — Reportes')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "collections",
+    "decorators": [
+      "Get('collections')",
+      "ApiOperation({\n    summary:\n      'Cobranzas: cobrado y pendiente por moneda, antigüedad y principales deudores',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionReportsController",
+    "classDecorators": [
+      "ApiTags('Producción — Reportes')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "inventory",
+    "decorators": [
+      "Get('inventory')",
+      "ApiOperation({\n    summary:\n      'Almacén: valorizado (costo promedio), bajo mínimo, consumo por material y rotación',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionReportsController",
+    "classDecorators": [
+      "ApiTags('Producción — Reportes')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "purchases",
+    "decorators": [
+      "Get('purchases')",
+      "ApiOperation({\n    summary:\n      'Compras: recibido por proveedor y moneda, pendiente por recibir por moneda',\n  })",
+      "ApiQuery({ name: 'from', required: false, description: 'YYYY-MM-DD (Lima)' })",
+      "ApiQuery({ name: 'to', required: false, description: 'YYYY-MM-DD (Lima)' })"
     ]
   },
   {
@@ -6687,7 +7199,7 @@
     "method": "list",
     "decorators": [
       "Get()",
-      "ApiOperation({ summary: 'Kardex de movimientos de stock' })"
+      "ApiOperation({\n    summary:\n      'Kardex de movimientos de stock (filtros: material, tipo, origen y rango de fechas Lima)',\n  })"
     ]
   },
   {
@@ -6850,7 +7362,8 @@
     ],
     "method": "create",
     "decorators": [
-      "Post()"
+      "Post()",
+      "ApiOperation({\n    summary: 'Nueva OT de stock (mueble de catálogo × cantidad)',\n  })"
     ]
   },
   {
@@ -6920,10 +7433,25 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "close",
+    "decorators": [
+      "Post(':id/close')",
+      "ApiOperation({\n    summary: 'Cerrar OT (etapas completas; pedido listo o ingreso a stock)',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "complete",
     "decorators": [
       "Post(':id/complete')",
-      "ApiOperation({ summary: 'Marcar OT como terminada' })"
+      "ApiOperation({ summary: 'Alias de close (compatibilidad)' })"
     ]
   },
   {
@@ -6949,10 +7477,212 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "costSummary",
+    "decorators": [
+      "Get(':id/cost-summary')",
+      "ApiOperation({ summary: 'Costo estimado vs real (moneda base)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "proposeConsumption",
+    "decorators": [
+      "Get(':id/propose-consumption')",
+      "ApiOperation({ summary: 'Consumo propuesto: planificado − consumido' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "consumeMaterials",
     "decorators": [
       "Post(':id/consume-materials')",
       "ApiOperation({\n    summary: 'Registrar consumo de materiales (salida inventario)',\n  })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "returnMaterials",
+    "decorators": [
+      "Post(':id/return-materials')",
+      "ApiOperation({ summary: 'Devolver materiales al almacén (RETURN)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "addMaterialLine",
+    "decorators": [
+      "Post(':id/material-lines')",
+      "ApiOperation({ summary: 'Agregar material a la lista de la OT' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateMaterialLine",
+    "decorators": [
+      "Patch(':id/material-lines/:lineId')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteMaterialLine",
+    "decorators": [
+      "Delete(':id/material-lines/:lineId')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listLaborLogs",
+    "decorators": [
+      "Get(':id/labor-logs')",
+      "ApiOperation({ summary: 'Horas registradas en la OT' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "addLaborLog",
+    "decorators": [
+      "Post(':id/labor-logs')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateLaborLog",
+    "decorators": [
+      "Patch(':id/labor-logs/:logId')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteLaborLog",
+    "decorators": [
+      "Delete(':id/labor-logs/:logId')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listExpenses",
+    "decorators": [
+      "Get(':id/expenses')",
+      "ApiOperation({ summary: 'Gastos de la OT (tercerizados, flete)' })"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "addExpense",
+    "decorators": [
+      "Post(':id/expenses')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "updateExpense",
+    "decorators": [
+      "Patch(':id/expenses/:expenseId')"
+    ]
+  },
+  {
+    "controller": "ProduccionWorkOrdersController",
+    "classDecorators": [
+      "ApiTags('Producción — Órdenes de trabajo')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-work-orders')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteExpense",
+    "decorators": [
+      "Delete(':id/expenses/:expenseId')"
     ]
   },
   {
@@ -8795,6 +9525,238 @@
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'startDate', required: false, description: 'YYYY-MM-DD' })",
       "ApiQuery({ name: 'endDate', required: false, description: 'YYYY-MM-DD' })"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "list",
+    "decorators": [
+      "Get()",
+      "ApiOperation({\n    summary:\n      'Eventos del calendario en un rango (manuales + derivados de OT, entregas, cotizaciones y cobros); máx. 93 días',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'from', required: true, description: 'YYYY-MM-DD' })",
+      "ApiQuery({ name: 'to', required: true, description: 'YYYY-MM-DD' })"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarEventsController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar-events')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "list",
+    "decorators": [
+      "Get()",
+      "ApiOperation({\n    summary: 'Listar eventos manuales en un rango (máx. 93 días)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarEventsController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar-events')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "create",
+    "decorators": [
+      "Post()",
+      "ApiOperation({ summary: 'Crear evento manual' })"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarEventsController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar-events')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "getById",
+    "decorators": [
+      "Get(':id')"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarEventsController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar-events')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "update",
+    "decorators": [
+      "Patch(':id')",
+      "ApiOperation({ summary: 'Editar evento manual' })"
+    ]
+  },
+  {
+    "controller": "ProduccionCalendarEventsController",
+    "classDecorators": [
+      "ApiTags('Producción — Calendario')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-calendar-events')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "delete",
+    "decorators": [
+      "Delete(':id')",
+      "HttpCode(HttpStatus.NO_CONTENT)",
+      "ApiResponse({ status: 204 })"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "list",
+    "decorators": [
+      "Get()",
+      "ApiOperation({ summary: 'Listar documentos con filtros por tipo y vínculo' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'docType', required: false })",
+      "ApiQuery({ name: 'orderId', required: false })",
+      "ApiQuery({ name: 'workOrderId', required: false })",
+      "ApiQuery({ name: 'quotationId', required: false })",
+      "ApiQuery({ name: 'furnitureId', required: false })",
+      "ApiQuery({ name: 'supplierId', required: false })",
+      "ApiQuery({\n    name: 'clientId',\n    required: false,\n    description: 'Documentos de pedidos o cotizaciones del cliente',\n  })",
+      "ApiQuery({ name: 'search', required: false })",
+      "ApiQuery({ name: 'page', required: false })",
+      "ApiQuery({ name: 'limit', required: false })"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "create",
+    "decorators": [
+      "Post()",
+      "ApiOperation({\n    summary:\n      'Registrar documento: multipart (file + campos) o JSON con archivoId/fileUrl. Máximo un vínculo',\n  })",
+      "ApiConsumes('multipart/form-data', 'application/json')",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "UseInterceptors(FileInterceptor('file', produccionUploadOptions))"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "getById",
+    "decorators": [
+      "Get(':id')"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "download",
+    "decorators": [
+      "Get(':id/download')",
+      "ApiOperation({ summary: 'URL firmada para abrir el archivo del documento' })"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "update",
+    "decorators": [
+      "Patch(':id')",
+      "ApiOperation({ summary: 'Editar título, tipo o notas' })"
+    ]
+  },
+  {
+    "controller": "ProduccionDocumentsController",
+    "classDecorators": [
+      "ApiTags('Producción — Documentos')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-documents')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "delete",
+    "decorators": [
+      "Delete(':id')",
+      "HttpCode(HttpStatus.NO_CONTENT)",
+      "ApiOperation({ summary: 'Eliminar documento' })",
+      "ApiResponse({ status: 204 })"
+    ]
+  },
+  {
+    "controller": "ProduccionDeliveriesController",
+    "classDecorators": [
+      "ApiTags('Producción — Entregas')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-deliveries')",
+      "UseGuards(JwtAuthGuard)",
+      "UseFilters(ProduccionDecisionRequiredFilter)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "signedGuide",
+    "decorators": [
+      "Post(':id/signed-guide')",
+      "ApiOperation({\n    summary:\n      'Adjuntar la guía firmada: multipart (file) o JSON { archivoId }; mark-delivered la conserva',\n  })",
+      "ApiConsumes('multipart/form-data', 'application/json')",
+      "UseInterceptors(FileInterceptor('file', produccionUploadOptions))"
+    ]
+  },
+  {
+    "controller": "ProduccionDashboardController",
+    "classDecorators": [
+      "ApiTags('Producción — Dashboard')",
+      "RequiresApplication('produccion')",
+      "Controller('produccion-dashboard')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "dashboard",
+    "decorators": [
+      "Get()",
+      "ApiOperation({\n    summary:\n      'Dashboard: KPIs, ventas aceptadas por mes, OT por etapa, alertas y actividad reciente',\n  })"
     ]
   }
 ]

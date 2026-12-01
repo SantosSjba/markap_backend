@@ -29,6 +29,8 @@
     "prisma:seed": "prisma db seed",
     "prisma:seed:prod": "ts-node prisma/seed-prod.ts",
     "prisma:migrate:interior-project-codes": "ts-node -r tsconfig-paths/register prisma/scripts/migrate-interior-project-codes.ts",
+    "prisma:migrate:produccion-backfill": "ts-node -r tsconfig-paths/register prisma/scripts/produccion-backfill-restructure.ts",
+    "prisma:migrate:produccion-codes": "ts-node -r tsconfig-paths/register prisma/scripts/produccion-migrate-codes.ts",
     "prisma:migrate:arquitectura-project-codes": "ts-node -r tsconfig-paths/register prisma/scripts/migrate-arquitectura-project-codes.ts",
     "prisma:seed:ubigeo-other": "ts-node prisma/scripts/seed-ubigeo-other.ts",
     "seed:produccion": "ts-node prisma/scripts/seed-produccion-demo.ts",

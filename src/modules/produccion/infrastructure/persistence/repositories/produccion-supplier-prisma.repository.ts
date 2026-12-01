@@ -57,6 +57,9 @@ export class ProduccionSupplierPrismaRepository implements ProduccionSupplierRep
       email: row.email,
       isActive: row.isActive,
       notes: row.notes,
+      defaultCurrency: row.defaultCurrency,
+      paymentTermsDays: row.paymentTermsDays,
+      legacyCode: row.legacyCode,
       materialLinks: row.materialLinks.map((l) => this.mapLink(l)),
       updatedAt: row.updatedAt.toISOString(),
     };
@@ -109,6 +112,8 @@ export class ProduccionSupplierPrismaRepository implements ProduccionSupplierRep
         phone: r.phone,
         email: r.email,
         isActive: r.isActive,
+        defaultCurrency: r.defaultCurrency,
+        paymentTermsDays: r.paymentTermsDays,
         linkedMaterialsCount: r._count.materialLinks,
         updatedAt: r.updatedAt.toISOString(),
       })),
@@ -155,6 +160,8 @@ export class ProduccionSupplierPrismaRepository implements ProduccionSupplierRep
         email: payload.email?.trim() || null,
         isActive: payload.isActive ?? true,
         notes: payload.notes?.trim() || null,
+        defaultCurrency: payload.defaultCurrency || 'PEN',
+        paymentTermsDays: payload.paymentTermsDays ?? null,
       },
     });
     const detail = await this.loadDetail(row.id);
@@ -193,6 +200,10 @@ export class ProduccionSupplierPrismaRepository implements ProduccionSupplierRep
     if (payload.isActive !== undefined) patch.isActive = payload.isActive;
     if (payload.notes !== undefined)
       patch.notes = payload.notes?.trim() || null;
+    if (payload.defaultCurrency)
+      patch.defaultCurrency = payload.defaultCurrency;
+    if (payload.paymentTermsDays !== undefined)
+      patch.paymentTermsDays = payload.paymentTermsDays;
 
     await this.prisma.produccionSupplier.update({ where: { id }, data: patch });
     const detail = await this.loadDetail(id);

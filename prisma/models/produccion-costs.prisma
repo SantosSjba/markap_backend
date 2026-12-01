@@ -96,6 +96,8 @@ model ProduccionFurnitureCostSnapshot {
   totalCost      Decimal  @map("total_cost") @db.Decimal(14, 2)
   referencePrice Decimal  @map("reference_price") @db.Decimal(14, 2)
   marginPercent  Decimal? @map("margin_percent") @db.Decimal(8, 2)
+  /// PEN | USD | EUR (moneda base al guardar).
+  currency       String   @default("PEN") @map("currency")
 
   createdAt DateTime @default(now()) @map("created_at")
 

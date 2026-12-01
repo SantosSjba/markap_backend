@@ -10,6 +10,8 @@ export interface ProduccionSupplierListItem {
   phone: string | null;
   email: string | null;
   isActive: boolean;
+  defaultCurrency: string;
+  paymentTermsDays: number | null;
   linkedMaterialsCount: number;
   updatedAt: string;
 }
@@ -33,6 +35,9 @@ export interface ProduccionSupplierDetail {
   email: string | null;
   isActive: boolean;
   notes: string | null;
+  defaultCurrency: string;
+  paymentTermsDays: number | null;
+  legacyCode: string | null;
   materialLinks: ProduccionSupplierMaterialLinkDto[];
   updatedAt: string;
 }
@@ -45,6 +50,9 @@ export interface CreateProduccionSupplierPayload {
   email?: string | null;
   isActive?: boolean;
   notes?: string | null;
+  /** PEN | USD | EUR */
+  defaultCurrency?: string | null;
+  paymentTermsDays?: number | null;
 }
 
 export interface UpdateProduccionSupplierPayload {
@@ -55,6 +63,9 @@ export interface UpdateProduccionSupplierPayload {
   email?: string | null;
   isActive?: boolean;
   notes?: string | null;
+  /** PEN | USD | EUR */
+  defaultCurrency?: string | null;
+  paymentTermsDays?: number | null;
 }
 
 export interface ListProduccionSuppliersFilters {

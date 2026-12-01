@@ -27,10 +27,13 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
       .filter((l) => l.materialName.trim() && l.unit.trim())
       .map((l, i) => ({
         sortOrder: i,
+        materialId: l.materialId?.trim() || null,
         materialName: l.materialName.trim(),
         unit: l.unit.trim(),
         quantity: new Prisma.Decimal(l.quantity),
         unitCost: l.unitCost != null ? new Prisma.Decimal(l.unitCost) : null,
+        wastePercent:
+          l.wastePercent != null ? new Prisma.Decimal(l.wastePercent) : null,
         notes: l.notes?.trim() || null,
       }));
   }
@@ -45,18 +48,30 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
     depthCm: number | null;
     heightCm: number | null;
     referencePrice: Prisma.Decimal;
+    referencePriceCurrency: string;
     technicalSheetUrl: string | null;
     notes: string | null;
     isActive: boolean;
+    isCustom: boolean;
+    customClientName: string | null;
+    originQuotationId: string | null;
+    originQuotation?: { code: string } | null;
+    finish: string | null;
+    material: string | null;
+    finishedStockQty: Prisma.Decimal;
+    finishedStockAvgCost: Prisma.Decimal;
+    legacyCode: string | null;
     updatedAt: Date;
     images: { id: string; sortOrder: number; url: string }[];
     bomLines: {
       id: string;
       sortOrder: number;
+      materialId: string | null;
       materialName: string;
       unit: string;
       quantity: Prisma.Decimal;
       unitCost: Prisma.Decimal | null;
+      wastePercent: Prisma.Decimal | null;
       notes: string | null;
     }[];
   }): ProduccionFurnitureDetail {
@@ -70,9 +85,19 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
       depthCm: row.depthCm,
       heightCm: row.heightCm,
       referencePrice: num(row.referencePrice) ?? 0,
+      referencePriceCurrency: row.referencePriceCurrency,
       technicalSheetUrl: row.technicalSheetUrl,
       notes: row.notes,
       isActive: row.isActive,
+      isCustom: row.isCustom,
+      customClientName: row.customClientName,
+      originQuotationId: row.originQuotationId,
+      originQuotationCode: row.originQuotation?.code ?? null,
+      finish: row.finish,
+      material: row.material,
+      finishedStockQty: num(row.finishedStockQty) ?? 0,
+      finishedStockAvgCost: num(row.finishedStockAvgCost) ?? 0,
+      legacyCode: row.legacyCode,
       images: row.images.map((im) => ({
         id: im.id,
         sortOrder: im.sortOrder,
@@ -81,10 +106,12 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
       bomLines: row.bomLines.map((bl) => ({
         id: bl.id,
         sortOrder: bl.sortOrder,
+        materialId: bl.materialId,
         materialName: bl.materialName,
         unit: bl.unit,
         quantity: num(bl.quantity) ?? 0,
         unitCost: num(bl.unitCost),
+        wastePercent: num(bl.wastePercent),
         notes: bl.notes,
       })),
       updatedAt: row.updatedAt.toISOString(),
@@ -112,11 +139,15 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
     if (filters.isActive !== undefined) {
       andParts.push({ isActive: filters.isActive });
     }
+    if (!filters.includeCustom) {
+      andParts.push({ isCustom: false });
+    }
     if (filters.search?.trim()) {
       const q = filters.search.trim();
       andParts.push({
         OR: [
           { code: { contains: q, mode: 'insensitive' } },
+          { legacyCode: { contains: q, mode: 'insensitive' } },
           { name: { contains: q, mode: 'insensitive' } },
           { category: { contains: q, mode: 'insensitive' } },
           { description: { contains: q, mode: 'insensitive' } },
@@ -144,6 +175,10 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
         name: r.name,
         category: r.category,
         referencePrice: num(r.referencePrice) ?? 0,
+        referencePriceCurrency: r.referencePriceCurrency,
+        isCustom: r.isCustom,
+        customClientName: r.customClientName,
+        legacyCode: r.legacyCode,
         isActive: r.isActive,
         imageCount: r._count.images,
         bomLineCount: r._count.bomLines,
@@ -183,6 +218,7 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
         images: { orderBy: { sortOrder: 'asc' } },
         bomLines: { orderBy: { sortOrder: 'asc' } },
         application: { select: { slug: true } },
+        originQuotation: { select: { code: true } },
       },
     });
     if (!row) return null;
@@ -211,6 +247,11 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
         depthCm: payload.depthCm ?? null,
         heightCm: payload.heightCm ?? null,
         referencePrice: new Prisma.Decimal(payload.referencePrice),
+        ...(payload.referencePriceCurrency
+          ? { referencePriceCurrency: payload.referencePriceCurrency }
+          : {}),
+        finish: payload.finish?.trim() || null,
+        material: payload.material?.trim() || null,
         technicalSheetUrl: payload.technicalSheetUrl?.trim() || null,
         notes: payload.notes?.trim() || null,
         isActive: payload.isActive ?? true,
@@ -254,6 +295,12 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
     }
     if (payload.notes !== undefined)
       patch.notes = payload.notes?.trim() || null;
+    if (payload.finish !== undefined)
+      patch.finish = payload.finish?.trim() || null;
+    if (payload.material !== undefined)
+      patch.material = payload.material?.trim() || null;
+    if (payload.referencePriceCurrency !== undefined)
+      patch.referencePriceCurrency = payload.referencePriceCurrency;
     if (payload.isActive !== undefined) patch.isActive = payload.isActive;
 
     await this.prisma.$transaction(async (tx) => {
@@ -299,5 +346,43 @@ export class ProduccionFurniturePrismaRepository implements ProduccionFurnitureR
 
   async delete(id: string): Promise<void> {
     await this.prisma.produccionFurniture.delete({ where: { id } });
+  }
+
+  async findMaterialsByIds(applicationId: string, ids: string[]) {
+    const rows = await this.prisma.produccionMaterial.findMany({
+      where: { applicationId, id: { in: ids } },
+      select: {
+        id: true,
+        name: true,
+        unit: true,
+        unitCost: true,
+        avgUnitCost: true,
+      },
+    });
+    return rows.map((m) => ({
+      id: m.id,
+      name: m.name,
+      unit: m.unit,
+      unitCost: num(m.unitCost) ?? 0,
+      avgUnitCost: num(m.avgUnitCost) ?? 0,
+    }));
+  }
+
+  async promote(
+    id: string,
+    payload: { category: string; code: string; legacyCode: string | null },
+  ): Promise<ProduccionFurnitureDetail> {
+    await this.prisma.produccionFurniture.update({
+      where: { id },
+      data: {
+        isCustom: false,
+        category: payload.category.trim(),
+        code: payload.code,
+        legacyCode: payload.legacyCode,
+      },
+    });
+    const detail = await this.findById(id);
+    if (!detail) throw new Error('Mueble no encontrado.');
+    return detail;
   }
 }

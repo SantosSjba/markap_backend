@@ -6,8 +6,11 @@ import {
 } from '@nestjs/common';
 import type { ApplicationRepository } from '../../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../../identity/domain/repositories/application.repository';
+import { isIsoDay } from '../../../domain/reports/report-period';
 import {
   PRODUCCION_MATERIAL_REPOSITORY,
+  PRODUCCION_STOCK_SOURCE_TYPES,
+  type ProduccionMaterialSupplierItem,
   type CreateProduccionMaterialPayload,
   type CreateProduccionStockMovementPayload,
   type ListProduccionMaterialsFilters,
@@ -35,18 +38,6 @@ export class ListProduccionMaterialsUseCase {
 
   execute(filters: ListProduccionMaterialsFilters) {
     return this.repo.list(filters);
-  }
-}
-
-@Injectable()
-export class GetProduccionInventoryStatsUseCase {
-  constructor(
-    @Inject(PRODUCCION_MATERIAL_REPOSITORY)
-    private readonly repo: ProduccionMaterialRepository,
-  ) {}
-
-  execute(applicationSlug?: string) {
-    return this.repo.getStats(applicationSlug ?? SLUG);
   }
 }
 
@@ -127,7 +118,28 @@ export class ListProduccionStockMovementsUseCase {
     private readonly repo: ProduccionMaterialRepository,
   ) {}
 
-  execute(filters: ListProduccionStockMovementsFilters) {
+  async execute(filters: ListProduccionStockMovementsFilters) {
+    if (
+      filters.sourceType &&
+      !(PRODUCCION_STOCK_SOURCE_TYPES as readonly string[]).includes(
+        filters.sourceType,
+      )
+    )
+      throw new BadRequestException(
+        `El origen «${filters.sourceType}» no es válido.`,
+      );
+    for (const [label, v] of [
+      ['desde', filters.from],
+      ['hasta', filters.to],
+    ] as const)
+      if (v && !isIsoDay(v))
+        throw new BadRequestException(
+          `La fecha «${label}» (${v}) no es válida. Usa el formato AAAA-MM-DD.`,
+        );
+    if (filters.from && filters.to && filters.from > filters.to)
+      throw new BadRequestException(
+        'La fecha «desde» no puede ser posterior a «hasta».',
+      );
     return this.repo.listMovements(filters);
   }
 }
@@ -145,5 +157,40 @@ export class CreateProduccionStockMovementUseCase {
   ) {
     assertProduccion(applicationSlug);
     return this.repo.createMovement(SLUG, payload);
+  }
+}
+
+@Injectable()
+export class ListProduccionMaterialSuppliersUseCase {
+  constructor(
+    @Inject(PRODUCCION_MATERIAL_REPOSITORY)
+    private readonly repo: ProduccionMaterialRepository,
+  ) {}
+
+  async execute(
+    id: string,
+    applicationSlug?: string,
+  ): Promise<ProduccionMaterialSupplierItem[]> {
+    const material = await this.repo.findById(id, applicationSlug ?? SLUG);
+    if (!material) throw new NotFoundException('Material no encontrado');
+    const { links, defaultSupplier } = await this.repo.listSupplierLinks(id);
+    const defaultId = material.defaultSupplierId ?? defaultSupplier?.supplierId;
+    const items: ProduccionMaterialSupplierItem[] = links.map((l) => ({
+      ...l,
+      isDefault: l.supplierId === defaultId,
+    }));
+    if (defaultSupplier && !items.some((i) => i.isDefault))
+      items.push({
+        ...defaultSupplier,
+        linkId: null,
+        supplierSku: null,
+        notes: null,
+        isDefault: true,
+      });
+    return items.sort(
+      (a, b) =>
+        Number(b.isDefault) - Number(a.isDefault) ||
+        a.supplierName.localeCompare(b.supplierName),
+    );
   }
 }

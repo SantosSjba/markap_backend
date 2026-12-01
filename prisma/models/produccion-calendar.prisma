@@ -1,0 +1,34 @@
+/// Eventos manuales del calendario de Producción.
+/// Los eventos derivados (OT, entregas, vigencias, cobros) se arman al vuelo y no se guardan.
+
+model ProduccionCalendarEvent {
+  id            String    @id @default(uuid())
+  applicationId String    @map("application_id")
+  /// MEETING | MEASUREMENT | INSTALLATION | DEADLINE | OTHER
+  eventType     String    @map("event_type")
+  title         String    @map("title")
+  startsAt      DateTime  @map("starts_at")
+  endsAt        DateTime? @map("ends_at")
+  allDay        Boolean   @default(false) @map("all_day")
+  location      String?   @map("location")
+  notes         String?   @db.Text
+
+  orderId     String? @map("order_id")
+  workOrderId String? @map("work_order_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  order     ProduccionOrder?     @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  workOrder ProduccionWorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+
+  createdBy String? @map("created_by")
+  updatedBy String? @map("updated_by")
+
+  @@index([applicationId])
+  @@index([eventType])
+  @@index([startsAt])
+  @@index([orderId])
+  @@index([workOrderId])
+  @@map("produccion_calendar_events")
+}
