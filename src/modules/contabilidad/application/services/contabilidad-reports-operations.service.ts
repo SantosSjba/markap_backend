@@ -2,10 +2,12 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { EntityNotFoundException } from '../../../../shared/domain/exceptions/domain.exception';
 import type { ApplicationRepository } from '../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../identity/domain/repositories/application.repository';
-import type { ContabilidadConfigRepository } from '../../domain/repositories/contabilidad-config.repository';
-import { CONTABILIDAD_CONFIG_REPOSITORY } from '../../domain/repositories/contabilidad-config.repository';
 import type { ContabilidadReportsRepository } from '../../domain/repositories/contabilidad-reports.repository';
 import { CONTABILIDAD_REPORTS_REPOSITORY } from '../../domain/repositories/contabilidad-reports.repository';
+import {
+  buildFinancialReportQuery,
+  type FinancialReportParams,
+} from './financial-report-query';
 
 const CONTABILIDAD_SLUG = 'contabilidad';
 
@@ -22,8 +24,6 @@ export class ContabilidadReportsOperationsService {
   constructor(
     @Inject(CONTABILIDAD_REPORTS_REPOSITORY)
     private readonly reports: ContabilidadReportsRepository,
-    @Inject(CONTABILIDAD_CONFIG_REPOSITORY)
-    private readonly config: ContabilidadConfigRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
   ) {}
@@ -44,38 +44,56 @@ export class ContabilidadReportsOperationsService {
     return periodId.trim();
   }
 
-  private async resolveIgvPercent(applicationId: string): Promise<number> {
-    const settings = await this.config.getSettings(applicationId);
-    return settings.igvPercent;
-  }
-
   private mapError(e: unknown, fallback: string): never {
     const message = e instanceof Error ? e.message : fallback;
     throw new BadRequestException(message);
   }
 
-  async getDashboard(applicationSlug: string | undefined, periodId?: string) {
+  async getDashboard(
+    applicationSlug: string | undefined,
+    params: FinancialReportParams,
+  ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    const id = this.requirePeriodId(periodId);
-    const igvPercent = await this.resolveIgvPercent(applicationId);
+    const query = buildFinancialReportQuery(params);
     try {
-      return await this.reports.getDashboard(applicationId, id, igvPercent);
+      return await this.reports.getDashboard(applicationId, query);
     } catch (e) {
       this.mapError(e, 'No se pudo cargar el dashboard.');
     }
   }
 
+  /** Ingresos, gastos y resultado de los 12 meses del año. */
+  async getMonthlyResults(
+    applicationSlug: string | undefined,
+    year: number | undefined,
+    legalEntityId?: string,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const y = year ?? new Date().getFullYear();
+    if (!Number.isInteger(y) || y < 2000 || y > 2100) {
+      throw new BadRequestException('Año no válido.');
+    }
+    try {
+      return await this.reports.monthlyResults(applicationId, {
+        year: y,
+        legalEntityId: legalEntityId?.trim() || null,
+      });
+    } catch (e) {
+      this.mapError(e, 'No se pudo generar la serie mensual.');
+    }
+  }
+
   async getTrialBalance(
     applicationSlug: string | undefined,
-    periodId?: string,
+    params: FinancialReportParams,
     costCenterId?: string,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    const id = this.requirePeriodId(periodId);
+    const query = buildFinancialReportQuery(params);
     try {
       return await this.reports.getTrialBalance(
         applicationId,
-        id,
+        query,
         costCenterId?.trim() || null,
       );
     } catch (e) {
@@ -85,12 +103,12 @@ export class ContabilidadReportsOperationsService {
 
   async getFinancialAnalysis(
     applicationSlug: string | undefined,
-    periodId?: string,
+    params: FinancialReportParams,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    const id = this.requirePeriodId(periodId);
+    const query = buildFinancialReportQuery(params);
     try {
-      return await this.reports.getFinancialAnalysis(applicationId, id);
+      return await this.reports.getFinancialAnalysis(applicationId, query);
     } catch (e) {
       this.mapError(e, 'No se pudo generar el análisis financiero.');
     }

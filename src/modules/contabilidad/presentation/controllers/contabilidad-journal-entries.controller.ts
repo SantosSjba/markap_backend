@@ -23,6 +23,7 @@ import { ContabilidadJournalOperationsService } from '../../application/services
 import type { ListContabilidadJournalEntriesFilters } from '../../domain/repositories/contabilidad-journal.repository';
 import {
   CreateContabilidadJournalEntryDto,
+  ReverseContabilidadJournalEntryDto,
   UpdateContabilidadJournalEntryDto,
 } from '../dtos/contabilidad/contabilidad-journal.dto';
 
@@ -39,6 +40,7 @@ export class ContabilidadJournalEntriesController {
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'periodId', required: false })
   @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'entryKind', required: false })
   @ApiQuery({ name: 'dateFrom', required: false })
   @ApiQuery({ name: 'dateTo', required: false })
   @ApiQuery({ name: 'accountId', required: false })
@@ -50,6 +52,7 @@ export class ContabilidadJournalEntriesController {
     @Query('periodId') periodId?: string,
     @Query('legalEntityId') legalEntityId?: string,
     @Query('status') status?: string,
+    @Query('entryKind') entryKind?: string,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
     @Query('accountId') accountId?: string,
@@ -60,6 +63,7 @@ export class ContabilidadJournalEntriesController {
       legalEntityId,
       periodId,
       status,
+      entryKind,
       dateFrom,
       dateTo,
       accountId,
@@ -97,8 +101,14 @@ export class ContabilidadJournalEntriesController {
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
     @Body() body: UpdateContabilidadJournalEntryDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.journal.update(applicationSlug, id, body);
+    return this.journal.update(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
   }
 
   @Delete(':id')
@@ -107,12 +117,16 @@ export class ContabilidadJournalEntriesController {
   deleteDraft(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.journal.deleteDraft(applicationSlug, id);
+    return this.journal.deleteDraft(applicationSlug, id, req.user?.sub ?? null);
   }
 
   @Post(':id/post')
-  @ApiOperation({ summary: 'Publicar asiento (partida doble validada)' })
+  @ApiOperation({
+    summary:
+      'Publicar asiento (partida doble validada; asigna el número correlativo)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   post(
     @Query('applicationSlug') applicationSlug: string | undefined,
@@ -123,13 +137,20 @@ export class ContabilidadJournalEntriesController {
   }
 
   @Post(':id/reverse')
-  @ApiOperation({ summary: 'Reversar asiento publicado' })
+  @ApiOperation({
+    summary:
+      'Reversar asiento publicado con fecha propia (no aplica a asientos de documentos ni de cierre)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   reverse(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Body() body: ReverseContabilidadJournalEntryDto,
     @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.journal.reverse(applicationSlug, id, req.user?.sub ?? null);
+    return this.journal.reverse(applicationSlug, id, req.user?.sub ?? null, {
+      reversalDate: body?.reversalDate || null,
+      reason: body?.reason || null,
+    });
   }
 }

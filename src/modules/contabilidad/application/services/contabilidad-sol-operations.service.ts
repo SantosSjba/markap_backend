@@ -11,6 +11,8 @@ import {
 } from '../../domain/constants/contabilidad-sol.defaults';
 import type { ContabilidadConfigRepository } from '../../domain/repositories/contabilidad-config.repository';
 import { CONTABILIDAD_CONFIG_REPOSITORY } from '../../domain/repositories/contabilidad-config.repository';
+import type { ContabilidadExtensionsRepository } from '../../domain/repositories/contabilidad-extensions.repository';
+import { CONTABILIDAD_EXTENSIONS_REPOSITORY } from '../../domain/repositories/contabilidad-extensions.repository';
 import type { ContabilidadLegalEntityRepository } from '../../domain/repositories/contabilidad-legal-entity.repository';
 import { CONTABILIDAD_LEGAL_ENTITY_REPOSITORY } from '../../domain/repositories/contabilidad-legal-entity.repository';
 import type {
@@ -39,6 +41,8 @@ export class ContabilidadSolOperationsService {
     private readonly config: ContabilidadConfigRepository,
     @Inject(CONTABILIDAD_LEGAL_ENTITY_REPOSITORY)
     private readonly legalEntities: ContabilidadLegalEntityRepository,
+    @Inject(CONTABILIDAD_EXTENSIONS_REPOSITORY)
+    private readonly extensions: ContabilidadExtensionsRepository,
   ) {}
 
   async getCredentials(applicationSlug?: string, legalEntityId?: string) {
@@ -148,11 +152,27 @@ export class ContabilidadSolOperationsService {
       settings.igvPercent,
     );
 
-    const packageObj = buildPdt621Package(exportData, {
-      ruc: periodCtx.ruc,
-      legalName: periodCtx.legalName,
-      code: periodCtx.code,
-    });
+    const renta = await this.extensions.getIncomeTaxDetail(
+      applicationId,
+      periodId,
+    );
+    const packageObj = buildPdt621Package(
+      exportData,
+      {
+        ruc: periodCtx.ruc,
+        legalName: periodCtx.legalName,
+        code: periodCtx.code,
+      },
+      {
+        regime: renta.taxRegime,
+        netRevenue: renta.advancePayment.base,
+        method: renta.advancePayment.method,
+        methodLabel: renta.advancePayment.methodLabel,
+        ratePercent: renta.advancePayment.ratePercent,
+        coefficient: renta.advancePayment.coefficient,
+        amount: renta.advancePayment.amount,
+      },
+    );
     const packageJson = JSON.stringify(packageObj, null, 2);
     const packageHash = hashSolPackage(packageJson);
 
@@ -269,7 +289,7 @@ export class ContabilidadSolOperationsService {
 
     if (!credentials.useSandbox) {
       throw new BadRequestException(
-        'Envío automático a SUNAT no está integrado. Use sandbox o carga manual en SOL.',
+        'El envío automático a SUNAT no está integrado. Presente la declaración en SOL (carga manual) o use el modo sandbox para simular.',
       );
     }
 
@@ -281,18 +301,24 @@ export class ContabilidadSolOperationsService {
       legalEntityId: entityId,
       periodId,
       declarationType: CONTABILIDAD_SOL_DECLARATION_TYPE.PDT_621,
-      status: CONTABILIDAD_SOL_DECLARATION_STATUS.ACCEPTED,
+      // Sandbox: estado SIMULADO, nunca "aceptado" (no hubo presentación real).
+      status: CONTABILIDAD_SOL_DECLARATION_STATUS.SIMULATED,
       packageJson: content ?? '{}',
       packageHash: latest.packageHash ?? hashSolPackage(content ?? ''),
       sunatResponseCode: CONTABILIDAD_SOL_MOCK_ACCEPT_CODE,
       sunatResponseMessage: `${CONTABILIDAD_SOL_MOCK_ACCEPT_MESSAGE} [${latest.periodYear}-${String(latest.periodMonth).padStart(2, '0')}]`,
       submittedAt: now,
-      acceptedAt: now,
+      acceptedAt: null,
       createdBy: userId ?? null,
       existingLogId: logId,
     });
 
-    return { log, mode: 'SANDBOX' as const };
+    return {
+      log,
+      mode: 'SANDBOX' as const,
+      statusLabel:
+        CONTABILIDAD_SOL_DECLARATION_STATUS_LABELS[log.status] ?? log.status,
+    };
   }
 
   async preparePlameDraft(

@@ -9,6 +9,7 @@ import {
 } from '../../../../../shared/presentation/validation/input-schemas';
 
 import type {
+  AnnulInventoryMovementInput,
   CreateInventoryItemInput,
   CreateInventoryMovementInput,
   UpdateInventoryItemInput,
@@ -23,13 +24,17 @@ export class CreateInventoryMovementDto implements CreateInventoryMovementInput 
         .string({ error: 'El campo «ítem» debe ser un texto.' })
         .refine(isProvided, { error: 'El campo «ítem» es obligatorio.' }),
     ),
-    periodId: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «periodo contable» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «periodo contable» es obligatorio.',
-        }),
+    periodId: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «periodo contable» debe ser un texto.' }),
+      ),
+    ),
+    reason: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «motivo» debe ser un texto.' }),
+      ),
     ),
     movementType: z.preprocess(
       primitiveText,
@@ -54,6 +59,30 @@ export class CreateInventoryMovementDto implements CreateInventoryMovementInput 
         }),
       ),
     ),
+    documentType: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z
+          .string({
+            error: 'El campo «tipo de comprobante» debe ser un texto.',
+          })
+          .regex(/^\d{2}$/, {
+            error: 'El tipo de comprobante debe tener 2 dígitos (tabla 10).',
+          }),
+      ),
+    ),
+    documentSeries: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «serie» debe ser un texto.' }),
+      ),
+    ),
+    documentNumber: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «número» debe ser un texto.' }),
+      ),
+    ),
     notes: optionalValue(
       z.string({ error: 'El campo «notas» debe ser un texto.' }),
     ),
@@ -61,7 +90,15 @@ export class CreateInventoryMovementDto implements CreateInventoryMovementInput 
 
   itemId!: string;
 
-  periodId!: string;
+  periodId?: string | null;
+
+  reason?: string | null;
+
+  documentType?: string | null;
+
+  documentSeries?: string | null;
+
+  documentNumber?: string | null;
 
   movementType!: string;
 
@@ -103,6 +140,13 @@ export class UpdateInventoryItemDto implements UpdateInventoryItemInput {
         z.string({ error: 'El campo «método de costeo» debe ser un texto.' }),
       ),
     ),
+    stockType: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «tipo de existencia» debe ser un texto.' }),
+      ),
+    ),
+    minStock: optionalValue(amountInput),
     isActive: optionalValue(booleanInput),
   });
 
@@ -113,6 +157,10 @@ export class UpdateInventoryItemDto implements UpdateInventoryItemInput {
   unit?: string;
 
   costMethod?: string;
+
+  stockType?: string;
+
+  minStock?: number | string | null;
 
   isActive?: boolean;
 }
@@ -154,6 +202,19 @@ export class CreateInventoryItemDto implements CreateInventoryItemInput {
         z.string({ error: 'El campo «método de costeo» debe ser un texto.' }),
       ),
     ),
+    stockType: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «tipo de existencia» debe ser un texto.' }),
+      ),
+    ),
+    legalEntityId: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «empresa» debe ser un texto.' }),
+      ),
+    ),
+    minStock: optionalValue(amountInput),
   });
 
   code!: string;
@@ -165,4 +226,26 @@ export class CreateInventoryItemDto implements CreateInventoryItemInput {
   unit?: string;
 
   costMethod?: string;
+
+  stockType?: string;
+
+  legalEntityId?: string;
+
+  minStock?: number | string | null;
+}
+
+export class AnnulInventoryMovementDto implements AnnulInventoryMovementInput {
+  static readonly isZodDto = true;
+  static readonly schema: z.ZodType = z.strictObject({
+    reason: z.preprocess(
+      primitiveText,
+      z
+        .string({ error: 'El campo «motivo» debe ser un texto.' })
+        .refine((v) => v.trim().length >= 5, {
+          error: 'Indique el motivo de la anulación (mínimo 5 caracteres).',
+        }),
+    ),
+  });
+
+  reason!: string;
 }

@@ -63,7 +63,11 @@ export class CreatePurchasePaymentDto implements CreatePurchasePaymentInput {
     bankAccountId: optionalValue(
       z.string({ error: 'El campo «cuenta bancaria» debe ser un texto.' }),
     ),
+    exchangeRate: optionalValue(amountInput),
   });
+
+  /** TC del día (3 decimales); si falta se usa el publicado (venta). */
+  exchangeRate?: number | string | null;
 
   invoiceId!: string;
 
@@ -85,14 +89,16 @@ export class CreatePurchasePaymentDto implements CreatePurchasePaymentInput {
 export class CreatePurchaseDebitNoteDto implements CreatePurchaseDebitNoteInput {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
-    supplierId: z.preprocess(
+    supplierId: optionalValue(
+      z.string({ error: 'El campo «proveedor» debe ser un texto.' }),
+    ),
+    invoiceId: z.preprocess(
       primitiveText,
       z
-        .string({ error: 'El campo «proveedor» debe ser un texto.' })
-        .refine(isProvided, { error: 'El campo «proveedor» es obligatorio.' }),
-    ),
-    invoiceId: optionalValue(
-      z.string({ error: 'El campo «comprobante» debe ser un texto.' }),
+        .string({ error: 'El campo «comprobante» debe ser un texto.' })
+        .refine(isProvided, {
+          error: 'El campo «comprobante que modifica» es obligatorio.',
+        }),
     ),
     periodId: z.preprocess(
       primitiveText,
@@ -126,9 +132,11 @@ export class CreatePurchaseDebitNoteDto implements CreatePurchaseDebitNoteInput 
     ),
   });
 
-  supplierId!: string;
+  /** Se toma del comprobante; si se envía debe coincidir. */
+  supplierId?: string | null;
 
-  invoiceId?: string | null;
+  /** Comprobante que modifica (obligatorio). */
+  invoiceId!: string;
 
   periodId!: string;
 
@@ -148,14 +156,16 @@ export class CreatePurchaseDebitNoteDto implements CreatePurchaseDebitNoteInput 
 export class CreatePurchaseCreditNoteDto implements CreatePurchaseCreditNoteInput {
   static readonly isZodDto = true;
   static readonly schema: z.ZodType = z.strictObject({
-    supplierId: z.preprocess(
+    supplierId: optionalValue(
+      z.string({ error: 'El campo «proveedor» debe ser un texto.' }),
+    ),
+    invoiceId: z.preprocess(
       primitiveText,
       z
-        .string({ error: 'El campo «proveedor» debe ser un texto.' })
-        .refine(isProvided, { error: 'El campo «proveedor» es obligatorio.' }),
-    ),
-    invoiceId: optionalValue(
-      z.string({ error: 'El campo «comprobante» debe ser un texto.' }),
+        .string({ error: 'El campo «comprobante» debe ser un texto.' })
+        .refine(isProvided, {
+          error: 'El campo «comprobante que modifica» es obligatorio.',
+        }),
     ),
     periodId: z.preprocess(
       primitiveText,
@@ -189,9 +199,11 @@ export class CreatePurchaseCreditNoteDto implements CreatePurchaseCreditNoteInpu
     ),
   });
 
-  supplierId!: string;
+  /** Se toma del comprobante; si se envía debe coincidir. */
+  supplierId?: string | null;
 
-  invoiceId?: string | null;
+  /** Comprobante que modifica (obligatorio). */
+  invoiceId!: string;
 
   periodId!: string;
 
@@ -279,7 +291,8 @@ export class CreatePurchaseInvoiceDto implements CreatePurchaseInvoiceInput {
       error: 'El campo «base imponible» es obligatorio.',
     }),
     igvAmount: optionalValue(amountInput),
-    detraccionAmount: optionalValue(amountInput),
+    accountingDate: optionalValue(dateOnlyInput),
+    renta4taSuspended: optionalValue(booleanInput),
     notes: optionalValue(
       z.string({ error: 'El campo «notas» debe ser un texto.' }),
     ),
@@ -313,7 +326,11 @@ export class CreatePurchaseInvoiceDto implements CreatePurchaseInvoiceInput {
 
   igvAmount?: number | string;
 
-  detraccionAmount?: number | string;
+  /** Fecha de anotación en el registro (por defecto la emisión; hasta 12 periodos después). */
+  accountingDate?: string | null;
+
+  /** Recibo por honorarios: el emisor tiene suspensión de retenciones de 4ta. */
+  renta4taSuspended?: boolean;
 
   notes?: string | null;
 }
@@ -368,43 +385,69 @@ export class UpdateSupplierDto implements UpdateSupplierInput {
 
 export class CreateSupplierDto implements CreateSupplierInput {
   static readonly isZodDto = true;
-  static readonly schema: z.ZodType = z.strictObject({
-    ruc: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «RUC» debe ser un texto.' })
-        .refine(isProvided, { error: 'El campo «RUC» es obligatorio.' }),
-    ),
-    businessName: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «razón social» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «razón social» es obligatorio.',
+  static readonly schema: z.ZodType = z
+    .strictObject({
+      identityDocType: optionalValue(
+        z.enum(['0', '1', '4', '6', '7'], {
+          error:
+            'El campo «tipo de documento» debe ser 0 (otros), 1 (DNI), 4 (carné de extranjería), 6 (RUC) o 7 (pasaporte).',
         }),
-    ),
-    countryCode: optionalValue(
-      z.preprocess(
-        primitiveText,
-        z.string({ error: 'El campo «país» debe ser un texto.' }),
       ),
-    ),
-    isNonDomiciled: optionalValue(booleanInput),
-    tradeName: optionalValue(
-      z.string({ error: 'El campo «nombre comercial» debe ser un texto.' }),
-    ),
-    address: optionalValue(
-      z.string({ error: 'El campo «dirección» debe ser un texto.' }),
-    ),
-    email: optionalValue(
-      z.string({ error: 'El campo «correo» debe ser un texto.' }),
-    ),
-    phone: optionalValue(
-      z.string({ error: 'El campo «teléfono» debe ser un texto.' }),
-    ),
-  });
+      documentNumber: optionalValue(
+        z.preprocess(
+          primitiveText,
+          z.string({
+            error: 'El campo «número de documento» debe ser un texto.',
+          }),
+        ),
+      ),
+      ruc: optionalValue(
+        z.preprocess(
+          primitiveText,
+          z.string({ error: 'El campo «RUC» debe ser un texto.' }),
+        ),
+      ),
+      businessName: z.preprocess(
+        primitiveText,
+        z
+          .string({ error: 'El campo «razón social» debe ser un texto.' })
+          .refine(isProvided, {
+            error: 'El campo «razón social» es obligatorio.',
+          }),
+      ),
+      countryCode: optionalValue(
+        z.preprocess(
+          primitiveText,
+          z.string({ error: 'El campo «país» debe ser un texto.' }),
+        ),
+      ),
+      isNonDomiciled: optionalValue(booleanInput),
+      tradeName: optionalValue(
+        z.string({ error: 'El campo «nombre comercial» debe ser un texto.' }),
+      ),
+      address: optionalValue(
+        z.string({ error: 'El campo «dirección» debe ser un texto.' }),
+      ),
+      email: optionalValue(
+        z.string({ error: 'El campo «correo» debe ser un texto.' }),
+      ),
+      phone: optionalValue(
+        z.string({ error: 'El campo «teléfono» debe ser un texto.' }),
+      ),
+    })
+    .refine(
+      (value: { documentNumber?: unknown; ruc?: unknown }) =>
+        isProvided(value.documentNumber) || isProvided(value.ruc),
+      { error: 'El campo «número de documento» es obligatorio.' },
+    );
 
-  ruc!: string;
+  /** Tabla 2: 0 otros, 1 DNI, 4 CE, 6 RUC, 7 pasaporte (si falta se deduce del número). */
+  identityDocType?: string | null;
+
+  documentNumber?: string | null;
+
+  /** @deprecated Usar documentNumber. */
+  ruc?: string | null;
 
   businessName!: string;
 

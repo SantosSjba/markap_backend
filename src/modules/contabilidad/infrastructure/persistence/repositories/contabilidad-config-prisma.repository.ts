@@ -55,6 +55,16 @@ export class ContabilidadConfigPrismaRepository implements ContabilidadConfigRep
     }
   }
 
+  async hasDefaults(applicationId: string): Promise<boolean> {
+    const [profiles, settings] = await Promise.all([
+      this.prisma.contabilidadCompanyProfile.count({
+        where: { applicationId },
+      }),
+      this.prisma.contabilidadAppSettings.count({ where: { applicationId } }),
+    ]);
+    return profiles > 0 && settings > 0;
+  }
+
   async getCompanyProfile(applicationId: string) {
     const row = await this.prisma.contabilidadCompanyProfile.findUniqueOrThrow({
       where: { applicationId },
@@ -104,6 +114,13 @@ export class ContabilidadConfigPrismaRepository implements ContabilidadConfigRep
     if (data.isPerceptionAgent !== undefined)
       update.isPerceptionAgent = data.isPerceptionAgent;
     if (data.igvPercent !== undefined) update.igvPercent = data.igvPercent;
+    if (data.igvRateMode !== undefined) update.igvRateMode = data.igvRateMode;
+    if (data.sireObligated !== undefined)
+      update.sireObligated = data.sireObligated;
+    if (data.previousYearIncome !== undefined)
+      update.previousYearIncome = data.previousYearIncome;
+    if (data.incomeTaxCoefficient !== undefined)
+      update.incomeTaxCoefficient = data.incomeTaxCoefficient;
     if (data.currencyCode !== undefined)
       update.currencyCode = data.currencyCode;
     if (data.fiscalYearStartMonth !== undefined)

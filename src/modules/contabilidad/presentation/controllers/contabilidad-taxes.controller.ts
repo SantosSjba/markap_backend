@@ -18,6 +18,7 @@ import {
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadTaxesOperationsService } from '../../application/services/contabilidad-taxes-operations.service';
+import { CancelDocumentDto } from '../dtos/contabilidad/contabilidad-document-cancel.dto';
 import {
   CreateDetraccionDto,
   CreatePerceptionDto,
@@ -45,8 +46,25 @@ export class ContabilidadTaxesController {
     return this.taxes.getDashboard(applicationSlug, periodId);
   }
 
+  @Get('tax-parameters')
+  @ApiOperation({
+    summary:
+      'Parámetros tributarios vigentes a una fecha (UIT, IGV/IPM, régimen de renta)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'date', required: false, example: '2026-12-01' })
+  getTaxParameters(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('date') date?: string,
+  ) {
+    return this.taxes.getTaxParameters(applicationSlug, date);
+  }
+
   @Get('igv-summary')
-  @ApiOperation({ summary: 'Resumen IGV crédito vs débito del periodo' })
+  @ApiOperation({
+    summary:
+      'Liquidación IGV del periodo (saldo a favor, percepciones/retenciones sufridas y practicadas)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   getIgvSummary(
     @Query('applicationSlug') applicationSlug?: string,
@@ -66,21 +84,36 @@ export class ContabilidadTaxesController {
   }
 
   @Get('detraccion-rates')
-  @ApiOperation({ summary: 'Tasas SPOT SUNAT configurables' })
+  @ApiOperation({ summary: 'Tasas SPOT SUNAT con vigencia' })
   @ApiQuery({ name: 'applicationSlug', required: false })
-  listDetraccionRates(@Query('applicationSlug') applicationSlug?: string) {
-    return this.taxes.listDetraccionRates(applicationSlug);
+  @ApiQuery({ name: 'date', required: false, example: '2026-12-01' })
+  listDetraccionRates(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('date') date?: string,
+  ) {
+    return this.taxes.listDetraccionRates(applicationSlug, date);
   }
 
   @Get('detracciones')
   @ApiOperation({ summary: 'Listar detracciones SPOT' })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'salesInvoiceId', required: false })
+  @ApiQuery({ name: 'purchaseInvoiceId', required: false })
   listDetracciones(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('status') status?: string,
+    @Query('salesInvoiceId') salesInvoiceId?: string,
+    @Query('purchaseInvoiceId') purchaseInvoiceId?: string,
   ) {
-    return this.taxes.listDetracciones(applicationSlug, periodId, status);
+    return this.taxes.listDetracciones(applicationSlug, {
+      periodId,
+      status,
+      salesInvoiceId,
+      purchaseInvoiceId,
+    });
   }
 
   @Post('detracciones')
@@ -111,14 +144,35 @@ export class ContabilidadTaxesController {
   }
 
   @Get('retentions')
-  @ApiOperation({ summary: 'Listar retenciones' })
+  @ApiOperation({
+    summary:
+      'Listar retenciones (por defecto vigentes; status=ALL incluye anuladas)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'retentionType', required: false })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['ACTIVE', 'CANCELLED', 'ALL'],
+  })
+  @ApiQuery({ name: 'salesInvoiceId', required: false })
+  @ApiQuery({ name: 'purchaseInvoiceId', required: false })
   listRetentions(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('retentionType') retentionType?: string,
+    @Query('status') status?: string,
+    @Query('salesInvoiceId') salesInvoiceId?: string,
+    @Query('purchaseInvoiceId') purchaseInvoiceId?: string,
   ) {
-    return this.taxes.listRetentions(applicationSlug, periodId, retentionType);
+    return this.taxes.listRetentions(applicationSlug, {
+      periodId,
+      retentionType,
+      status,
+      salesInvoiceId,
+      purchaseInvoiceId,
+    });
   }
 
   @Post('retentions')
@@ -134,13 +188,32 @@ export class ContabilidadTaxesController {
   }
 
   @Get('perceptions')
-  @ApiOperation({ summary: 'Listar percepciones' })
+  @ApiOperation({
+    summary:
+      'Listar percepciones (por defecto vigentes; status=ALL incluye anuladas)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({
+    name: 'status',
+    required: false,
+    enum: ['ACTIVE', 'CANCELLED', 'ALL'],
+  })
+  @ApiQuery({ name: 'salesInvoiceId', required: false })
+  @ApiQuery({ name: 'purchaseInvoiceId', required: false })
   listPerceptions(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
+    @Query('status') status?: string,
+    @Query('salesInvoiceId') salesInvoiceId?: string,
+    @Query('purchaseInvoiceId') purchaseInvoiceId?: string,
   ) {
-    return this.taxes.listPerceptions(applicationSlug, periodId);
+    return this.taxes.listPerceptions(applicationSlug, {
+      periodId,
+      status,
+      salesInvoiceId,
+      purchaseInvoiceId,
+    });
   }
 
   @Post('perceptions')
@@ -155,5 +228,65 @@ export class ContabilidadTaxesController {
   ) {
     const userId = req.user?.sub ?? undefined;
     return this.taxes.createPerception(applicationSlug, body, userId);
+  }
+
+  @Post('detracciones/:id/cancel')
+  @ApiOperation({
+    summary:
+      'Anular detracción (revierte asiento o depósito y restituye el saldo del comprobante)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelDetraccion(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.taxes.cancelDetraccion(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Post('retentions/:id/cancel')
+  @ApiOperation({
+    summary:
+      'Anular retención (revierte asiento y restituye el saldo del comprobante)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelRetention(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.taxes.cancelRetention(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Post('perceptions/:id/cancel')
+  @ApiOperation({
+    summary:
+      'Anular percepción (revierte asiento y restituye el saldo del comprobante)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelPerception(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.taxes.cancelPerception(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
   }
 }

@@ -1,70 +1,87 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { EntityNotFoundException } from '../../../../shared/domain/exceptions/domain.exception';
-import type { ApplicationRepository } from '../../../identity/domain/repositories/application.repository';
-import { APPLICATION_REPOSITORY } from '../../../identity/domain/repositories/application.repository';
 import {
   CONTABILIDAD_AUDIT_ACTION,
   CONTABILIDAD_AUDIT_ENTITY_TYPE,
 } from '../../domain/constants/contabilidad-audit.defaults';
 import { listPcgeCatalogClassesMeta } from '../../domain/constants/contabilidad-pcge-catalog';
 import {
-  CONTABILIDAD_ACCOUNT_TYPES,
   CONTABILIDAD_ACCOUNT_TYPE_LABELS,
+  CONTABILIDAD_ACTIVE_CHART_VERSION,
+  CONTABILIDAD_CHART_VERSIONS,
 } from '../../domain/constants/contabilidad-pcge.defaults';
 import type {
+  ContabilidadAccountFlatDto,
   ContabilidadAccountRepository,
   CreateContabilidadAccountInput,
   UpdateContabilidadAccountInput,
 } from '../../domain/repositories/contabilidad-account.repository';
 import { CONTABILIDAD_ACCOUNT_REPOSITORY } from '../../domain/repositories/contabilidad-account.repository';
+import {
+  accountEditViolation,
+  isValidAccountType,
+  resolveChildAccountType,
+  validateChildAccountCode,
+} from '../../domain/utils/contabilidad-account-rules.util';
 import { buildContabilidadAccountTree } from '../../domain/utils/contabilidad-account-tree';
+import { PeriodTransactionPort } from '../ports/period-transaction.port';
 import { ContabilidadAuditOperationsService } from './contabilidad-audit-operations.service';
-
-const CONTABILIDAD_SLUG = 'contabilidad';
-
-function assertContabilidadSlug(slug: string | undefined | null) {
-  if (slug?.trim() !== CONTABILIDAD_SLUG) {
-    throw new BadRequestException(
-      'Esta operación solo aplica a Contabilidad (applicationSlug=contabilidad).',
-    );
-  }
-}
-
-const VALID_ACCOUNT_TYPES = new Set(Object.values(CONTABILIDAD_ACCOUNT_TYPES));
+import { ContabilidadContextService } from './contabilidad-context.service';
 
 @Injectable()
 export class ContabilidadAccountOperationsService {
   constructor(
     @Inject(CONTABILIDAD_ACCOUNT_REPOSITORY)
     private readonly accounts: ContabilidadAccountRepository,
-    @Inject(APPLICATION_REPOSITORY)
-    private readonly applications: ApplicationRepository,
+    private readonly context: ContabilidadContextService,
     private readonly audit: ContabilidadAuditOperationsService,
+    private readonly transactions: PeriodTransactionPort,
   ) {}
 
-  private async resolveApplicationId(
-    applicationSlug?: string,
-  ): Promise<string> {
-    assertContabilidadSlug(applicationSlug ?? CONTABILIDAD_SLUG);
-    const app = await this.applications.findBySlug(CONTABILIDAD_SLUG);
-    if (!app)
-      throw new EntityNotFoundException('Application', CONTABILIDAD_SLUG);
-    return app.id;
-  }
-
+  /** La primera vez que se abre Contabilidad se siembra el PCGE (configuración inicial). */
   async listTree(applicationSlug: string | undefined, search?: string) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     await this.accounts.ensurePcgeSeed(applicationId);
     const flat = await this.accounts.listFlat(applicationId, search);
     const tree = buildContabilidadAccountTree(flat);
-    return { tree, flat, accountTypeLabels: CONTABILIDAD_ACCOUNT_TYPE_LABELS };
+    return {
+      tree,
+      flat,
+      accountTypeLabels: CONTABILIDAD_ACCOUNT_TYPE_LABELS,
+      chartVersion: CONTABILIDAD_ACTIVE_CHART_VERSION,
+      chartVersions: CONTABILIDAD_CHART_VERSIONS,
+    };
   }
 
   async getById(applicationSlug: string | undefined, id: string) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     const row = await this.accounts.findById(applicationId, id);
     if (!row) throw new EntityNotFoundException('ContabilidadAccount', id);
     return row;
+  }
+
+  private async validateDestination(
+    applicationId: string,
+    accountCode: string,
+    destinationCode: string | null | undefined,
+  ): Promise<string | null | undefined> {
+    if (destinationCode === undefined) return undefined;
+    const code = destinationCode?.trim() || null;
+    if (!code) return null;
+    if (!accountCode.startsWith('6')) {
+      throw new BadRequestException(
+        'El destino analítico solo aplica a cuentas de gasto (elemento 6).',
+      );
+    }
+    const target = await this.accounts.findByCode(applicationId, code);
+    if (!target?.isActive || !target.isMovement || !code.startsWith('9')) {
+      throw new BadRequestException(
+        'El destino debe ser una cuenta de movimiento activa del elemento 9.',
+      );
+    }
+    return code;
   }
 
   async create(
@@ -72,7 +89,8 @@ export class ContabilidadAccountOperationsService {
     body: CreateContabilidadAccountInput,
     userId?: string | null,
   ) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     await this.accounts.ensurePcgeSeed(applicationId);
 
     const parent = await this.accounts.findById(applicationId, body.parentId);
@@ -80,59 +98,60 @@ export class ContabilidadAccountOperationsService {
       throw new EntityNotFoundException('ContabilidadAccount', body.parentId);
     if (parent.isMovement) {
       throw new BadRequestException(
-        'Solo puede crear cuentas bajo cuentas título (no de movimiento).',
+        parent.hasMovements
+          ? 'La cuenta padre tiene movimientos: no se le pueden crear subcuentas.'
+          : 'Solo puede crear cuentas bajo cuentas título (no de movimiento).',
       );
     }
     if (!body.code?.trim() || !body.name?.trim()) {
       throw new BadRequestException('Código y nombre son obligatorios.');
     }
-    if (
-      !VALID_ACCOUNT_TYPES.has(
-        body.accountType as (typeof CONTABILIDAD_ACCOUNT_TYPES)[keyof typeof CONTABILIDAD_ACCOUNT_TYPES],
-      )
-    ) {
+    const code = body.code.trim();
+    const codeError = validateChildAccountCode(code, parent.code);
+    if (codeError) throw new BadRequestException(codeError);
+
+    if (body.accountType && !isValidAccountType(body.accountType)) {
       throw new BadRequestException('Tipo de cuenta no válido.');
     }
-    if (!body.code.trim().startsWith(parent.code)) {
-      throw new BadRequestException(
-        `El código debe iniciar con el prefijo de la cuenta padre (${parent.code}).`,
-      );
-    }
+    const type = resolveChildAccountType(parent.accountType, body.accountType);
+    if ('error' in type) throw new BadRequestException(type.error);
 
-    const duplicate = await this.accounts.findByCode(
-      applicationId,
-      body.code.trim(),
-    );
+    const duplicate = await this.accounts.findByCode(applicationId, code);
     if (duplicate)
-      throw new BadRequestException(
-        `Ya existe la cuenta con código ${body.code.trim()}.`,
-      );
+      throw new BadRequestException(`Ya existe la cuenta con código ${code}.`);
 
-    const created = await this.accounts.create(applicationId, {
-      parentId: body.parentId,
-      code: body.code.trim(),
-      name: body.name.trim(),
-      accountType: body.accountType,
-      isMovement: body.isMovement,
-      sortOrder: body.sortOrder,
-    });
-
-    await this.audit.log({
+    const destination = await this.validateDestination(
       applicationId,
-      legalEntityId: null,
-      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
-      entityId: created.id,
-      action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_CREATE,
-      userId: userId ?? null,
-      summary: `Cuenta ${created.code} — ${created.name}`,
-      payload: {
-        code: created.code,
-        name: created.name,
-        accountType: created.accountType,
-      },
-    });
+      code,
+      body.analyticalDestinationCode,
+    );
 
-    return created;
+    return this.transactions.run(async () => {
+      const created = await this.accounts.create(applicationId, {
+        parentId: body.parentId,
+        code,
+        name: body.name.trim(),
+        accountType: type.accountType,
+        isMovement: body.isMovement,
+        sortOrder: body.sortOrder,
+        analyticalDestinationCode: destination ?? null,
+      });
+      await this.audit.log({
+        applicationId,
+        legalEntityId: null,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
+        entityId: created.id,
+        action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_CREATE,
+        userId: userId ?? null,
+        summary: `Cuenta ${created.code} — ${created.name}`,
+        payload: {
+          code: created.code,
+          name: created.name,
+          accountType: created.accountType,
+        },
+      });
+      return created;
+    });
   }
 
   async update(
@@ -141,42 +160,56 @@ export class ContabilidadAccountOperationsService {
     body: UpdateContabilidadAccountInput,
     userId?: string | null,
   ) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     const existing = await this.accounts.findById(applicationId, id);
     if (!existing) throw new EntityNotFoundException('ContabilidadAccount', id);
 
-    if (
-      body.accountType !== undefined &&
-      !VALID_ACCOUNT_TYPES.has(body.accountType as never)
-    ) {
-      throw new BadRequestException('Tipo de cuenta no válido.');
+    const frozen = accountEditViolation(existing, body);
+    if (frozen) throw new BadRequestException(frozen);
+
+    let parent: ContabilidadAccountFlatDto | null = null;
+    if (existing.parentId) {
+      parent = await this.accounts.findById(applicationId, existing.parentId);
     }
 
-    if (body.code !== undefined && body.code.trim() !== existing.code) {
-      if (existing.hasMovements) {
+    if (body.accountType !== undefined) {
+      if (!isValidAccountType(body.accountType))
+        throw new BadRequestException('Tipo de cuenta no válido.');
+      if (parent && body.accountType !== parent.accountType) {
         throw new BadRequestException(
-          'No puede cambiar el código de una cuenta con movimientos.',
+          'El tipo de cuenta se hereda de la cuenta padre y no puede ser distinto.',
         );
       }
-      const duplicate = await this.accounts.findByCode(
-        applicationId,
-        body.code.trim(),
-      );
+      if (
+        body.accountType !== existing.accountType &&
+        (await this.accounts.hasChildren(applicationId, id))
+      ) {
+        throw new BadRequestException(
+          'No puede cambiar el tipo de una cuenta que tiene subcuentas.',
+        );
+      }
+    }
+
+    const code = body.code?.trim();
+    if (code !== undefined && code !== existing.code) {
+      if (await this.accounts.hasChildren(applicationId, id)) {
+        throw new BadRequestException(
+          'No puede cambiar el código de una cuenta que tiene subcuentas.',
+        );
+      }
+      if (!parent) {
+        throw new BadRequestException(
+          'No puede cambiar el código de una cuenta del primer nivel.',
+        );
+      }
+      const codeError = validateChildAccountCode(code, parent.code);
+      if (codeError) throw new BadRequestException(codeError);
+      const duplicate = await this.accounts.findByCode(applicationId, code);
       if (duplicate && duplicate.id !== id) {
         throw new BadRequestException(
-          `Ya existe la cuenta con código ${body.code.trim()}.`,
+          `Ya existe la cuenta con código ${code}.`,
         );
-      }
-      if (existing.parentId) {
-        const parent = await this.accounts.findById(
-          applicationId,
-          existing.parentId,
-        );
-        if (parent && !body.code.trim().startsWith(parent.code)) {
-          throw new BadRequestException(
-            `El código debe iniciar con el prefijo de la cuenta padre (${parent.code}).`,
-          );
-        }
       }
     }
 
@@ -189,28 +222,41 @@ export class ContabilidadAccountOperationsService {
       );
     }
 
+    if (body.isActive === false && existing.hasMovements) {
+      throw new BadRequestException(
+        'No puede desactivar una cuenta con movimientos contables.',
+      );
+    }
+
     if (body.name !== undefined && !body.name.trim()) {
       throw new BadRequestException('El nombre no puede estar vacío.');
     }
 
-    const updated = await this.accounts.update(applicationId, id, {
-      ...body,
-      code: body.code?.trim(),
-      name: body.name?.trim(),
-    });
-
-    await this.audit.log({
+    const destination = await this.validateDestination(
       applicationId,
-      legalEntityId: null,
-      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
-      entityId: id,
-      action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_UPDATE,
-      userId: userId ?? null,
-      summary: `Cuenta ${updated.code} actualizada`,
-      payload: { before: existing, after: updated },
-    });
+      code ?? existing.code,
+      body.analyticalDestinationCode,
+    );
 
-    return updated;
+    return this.transactions.run(async () => {
+      const updated = await this.accounts.update(applicationId, id, {
+        ...body,
+        code,
+        name: body.name?.trim(),
+        analyticalDestinationCode: destination,
+      });
+      await this.audit.log({
+        applicationId,
+        legalEntityId: null,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
+        entityId: id,
+        action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_UPDATE,
+        userId: userId ?? null,
+        summary: `Cuenta ${updated.code} actualizada`,
+        payload: { before: { ...existing }, after: { ...updated } },
+      });
+      return updated;
+    });
   }
 
   async deactivate(
@@ -218,7 +264,8 @@ export class ContabilidadAccountOperationsService {
     id: string,
     userId?: string | null,
   ) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     const existing = await this.accounts.findById(applicationId, id);
     if (!existing) throw new EntityNotFoundException('ContabilidadAccount', id);
 
@@ -233,31 +280,40 @@ export class ContabilidadAccountOperationsService {
       );
     }
 
-    const deactivated = await this.accounts.deactivate(applicationId, id);
-
-    await this.audit.log({
-      applicationId,
-      legalEntityId: null,
-      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
-      entityId: id,
-      action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_DEACTIVATE,
-      userId: userId ?? null,
-      summary: `Cuenta ${deactivated.code} desactivada`,
-      payload: { code: deactivated.code, name: deactivated.name },
+    return this.transactions.run(async () => {
+      const deactivated = await this.accounts.deactivate(applicationId, id);
+      await this.audit.log({
+        applicationId,
+        legalEntityId: null,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
+        entityId: id,
+        action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_DEACTIVATE,
+        userId: userId ?? null,
+        summary: `Cuenta ${deactivated.code} desactivada`,
+        payload: { code: deactivated.code, name: deactivated.name },
+      });
+      return deactivated;
     });
-
-    return deactivated;
   }
 
   getPcgeCatalogMeta() {
-    return { classes: listPcgeCatalogClassesMeta() };
+    return {
+      classes: listPcgeCatalogClassesMeta(),
+      chartVersion: CONTABILIDAD_ACTIVE_CHART_VERSION,
+      chartVersions: CONTABILIDAD_CHART_VERSIONS,
+    };
   }
 
-  async importPcge(applicationSlug: string | undefined, classesParam?: string) {
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+  async importPcge(
+    applicationSlug: string | undefined,
+    classesParam?: string,
+    userId?: string | null,
+  ) {
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     await this.accounts.ensurePcgeSeed(applicationId);
 
-    const classes = (classesParam ?? '1,2,3,4,5,6,7')
+    const classes = (classesParam ?? '1,2,3,4,5,6,7,8,9')
       .split(',')
       .map((s) => parseInt(s.trim(), 10))
       .filter((n) => Number.isFinite(n) && n >= 1 && n <= 9);
@@ -268,6 +324,21 @@ export class ContabilidadAccountOperationsService {
       );
     }
 
-    return this.accounts.importPcge(applicationId, classes);
+    return this.transactions.run(async () => {
+      const result = await this.accounts.importPcge(applicationId, classes);
+      if (result.created > 0) {
+        await this.audit.log({
+          applicationId,
+          legalEntityId: null,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.ACCOUNT,
+          entityId: null,
+          action: CONTABILIDAD_AUDIT_ACTION.ACCOUNT_IMPORT,
+          userId: userId ?? null,
+          summary: `Importación PCGE: ${result.created} cuenta(s) nuevas`,
+          payload: { ...result },
+        });
+      }
+      return result;
+    });
   }
 }

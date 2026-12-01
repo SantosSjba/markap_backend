@@ -18,7 +18,12 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
+import { ContabilidadCpeOperationsService } from '../../application/services/contabilidad-cpe-operations.service';
 import { ContabilidadSalesOperationsService } from '../../application/services/contabilidad-sales-operations.service';
+import {
+  CancelDocumentDto,
+  OptionalCancelDocumentDto,
+} from '../dtos/contabilidad/contabilidad-document-cancel.dto';
 import {
   CreateCustomerDto,
   CreateSalesCollectionDto,
@@ -34,7 +39,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @ApiBearerAuth('JWT-auth')
 export class ContabilidadSalesController {
-  constructor(private readonly sales: ContabilidadSalesOperationsService) {}
+  constructor(
+    private readonly sales: ContabilidadSalesOperationsService,
+    private readonly cpe: ContabilidadCpeOperationsService,
+  ) {}
 
   @Get('customers')
   @ApiOperation({ summary: 'Listar clientes con saldo CxC' })
@@ -104,16 +112,25 @@ export class ContabilidadSalesController {
   @Post('invoices')
   @ApiOperation({ summary: 'Registrar venta con asiento automático' })
   @ApiQuery({ name: 'applicationSlug', required: false })
-  createInvoice(
+  async createInvoice(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Body() body: CreateSalesInvoiceDto,
     @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.sales.createInvoice(
+    const invoice = await this.sales.createInvoice(
       applicationSlug,
       body,
       req.user?.sub ?? null,
     );
+    // Envío automático al OSE/PSE si la configuración lo pide; un error de
+    // envío no deshace el registro (se informa en `electronicEmission`).
+    const electronicEmission = await this.cpe.autoEmitAfterCreate(
+      applicationSlug,
+      invoice.id,
+    );
+    return electronicEmission.attempted
+      ? { ...invoice, electronicEmission }
+      : invoice;
   }
 
   @Post('invoices/:id/cancel')
@@ -122,22 +139,38 @@ export class ContabilidadSalesController {
   cancelInvoice(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Body() body: OptionalCancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.sales.cancelInvoice(applicationSlug, id);
+    return this.sales.cancelInvoice(
+      applicationSlug,
+      id,
+      body ?? {},
+      req.user?.sub ?? null,
+    );
   }
 
   @Get('credit-notes')
   @ApiOperation({ summary: 'Listar notas de crédito de venta' })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'customerId', required: false })
+  @ApiQuery({ name: 'invoiceId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'search', required: false })
   listCreditNotes(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('customerId') customerId?: string,
     @Query('search') search?: string,
+    @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.sales.listCreditNotes(applicationSlug, {
-      periodId,
-      customerId,
+      periodId: periodId || undefined,
+      customerId: customerId || undefined,
+      invoiceId: invoiceId || undefined,
+      status: status || undefined,
       search,
     });
   }
@@ -157,18 +190,46 @@ export class ContabilidadSalesController {
     );
   }
 
+  @Post('credit-notes/:id/cancel')
+  @ApiOperation({
+    summary: 'Anular nota de crédito (revierte asiento y restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelCreditNote(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.sales.cancelCreditNote(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
   @Get('debit-notes')
   @ApiOperation({ summary: 'Listar notas de débito de venta' })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'customerId', required: false })
+  @ApiQuery({ name: 'invoiceId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'search', required: false })
   listDebitNotes(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('customerId') customerId?: string,
     @Query('search') search?: string,
+    @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.sales.listDebitNotes(applicationSlug, {
-      periodId,
-      customerId,
+      periodId: periodId || undefined,
+      customerId: customerId || undefined,
+      invoiceId: invoiceId || undefined,
+      status: status || undefined,
       search,
     });
   }
@@ -188,6 +249,25 @@ export class ContabilidadSalesController {
     );
   }
 
+  @Post('debit-notes/:id/cancel')
+  @ApiOperation({
+    summary: 'Anular nota de débito (revierte asiento y restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelDebitNote(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.sales.cancelDebitNote(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
   @Get('collections')
   @ApiOperation({ summary: 'Listar cobros de clientes' })
   @ApiQuery({ name: 'applicationSlug', required: false })
@@ -196,12 +276,33 @@ export class ContabilidadSalesController {
     @Query('periodId') periodId?: string,
     @Query('customerId') customerId?: string,
     @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.sales.listCollections(applicationSlug, {
       periodId,
       customerId,
       invoiceId,
+      status,
     });
+  }
+
+  @Post('collections/:id/cancel')
+  @ApiOperation({
+    summary: 'Anular cobro (revierte asiento y movimiento, restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelCollection(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.sales.cancelCollection(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
   }
 
   @Post('collections')

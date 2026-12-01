@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import {
   formatDateOnly,
   parseDateOnly,
@@ -6,12 +7,16 @@ import {
 } from '../../../../../shared/domain/utils/peru-date.util';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import { accountBalanceFromTotals } from '../../../domain/constants/contabilidad-financial.defaults';
-import { CONTABILIDAD_JOURNAL_STATUS } from '../../../domain/constants/contabilidad-journal.defaults';
-import { CONTABILIDAD_ACCOUNT_TYPES } from '../../../domain/constants/contabilidad-pcge.defaults';
 import {
-  CONTABILIDAD_DEFAULT_INCOME_TAX_RATE_PERCENT,
+  CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES,
+  CONTABILIDAD_JOURNAL_STATUS,
+} from '../../../domain/constants/contabilidad-journal.defaults';
+import { CONTABILIDAD_ACCOUNT_TYPES } from '../../../domain/constants/contabilidad-pcge.defaults';
+import { CONTABILIDAD_TAX_REGIMES } from '../../../domain/constants/contabilidad-config.defaults';
+import {
   CONTABILIDAD_RENTA_ACCOUNT_CODE,
   CONTABILIDAD_RETENTION_TYPE,
+  CONTABILIDAD_WITHHOLDING_DIRECTION,
 } from '../../../domain/constants/contabilidad-taxes.defaults';
 import type {
   ApplyJournalTemplateResultDto,
@@ -27,22 +32,88 @@ import type {
   IncomeTaxSummaryDto,
   ListElectronicDocumentLogsFilters,
   ListExchangeRatesFilters,
+  ResolvedExchangeRateDto,
   UpdateJournalTemplateInput,
   UpsertExchangeRateInput,
   UpsertIncomeTaxPeriodInput,
 } from '../../../domain/repositories/contabilidad-extensions.repository';
 import type { ContabilidadFinancialRepository } from '../../../domain/repositories/contabilidad-financial.repository';
 import { CONTABILIDAD_FINANCIAL_REPOSITORY } from '../../../domain/repositories/contabilidad-financial.repository';
+import type { ContabilidadTaxParametersRepository } from '../../../domain/repositories/contabilidad-tax-parameters.repository';
+import { CONTABILIDAD_TAX_PARAMETERS_REPOSITORY } from '../../../domain/repositories/contabilidad-tax-parameters.repository';
 import {
+  CONTABILIDAD_ADVANCE_METHOD,
+  CONTABILIDAD_ADVANCE_METHOD_LABELS,
+  computeAdjustmentsNet,
+  computeAnnualIncomeTax,
   computeEstimatedIncomeTax,
+  computeMonthlyAdvancePayment,
   computeNetTaxBalance,
   computeTaxableBase,
+  resolveAppliedAdvancePayments,
 } from '../../../domain/utils/contabilidad-income-tax.util';
+import {
+  normalizeTaxRegime,
+  periodReferenceDate,
+  taxParamsAt,
+} from '../../../domain/utils/contabilidad-tax-params.util';
 import {
   formatPenAmount,
   parsePenAmount,
   roundPenAmount,
 } from '../../../domain/utils/contabilidad-journal-amounts';
+import {
+  CONTABILIDAD_RATE_NATURE,
+  formatExchangeRate,
+  normalizeExchangeRatePair,
+  type ContabilidadRateNature,
+} from '../../../domain/utils/contabilidad-multicurrency.util';
+import {
+  CONTABILIDAD_CPE_SOURCE_TYPE,
+  CONTABILIDAD_CPE_STATUS_LABELS,
+} from '../../../domain/constants/contabilidad-cpe.defaults';
+import { resolveExchangeRate } from '../helpers/contabilidad-exchange-rate.resolver';
+
+type ElectronicLogRow =
+  Prisma.ContabilidadElectronicDocumentLogGetPayload<object>;
+
+function mapElectronicLog(
+  row: ElectronicLogRow,
+  issueDate: string | null,
+): ContabilidadElectronicDocumentLogDto {
+  return {
+    id: row.id,
+    periodId: row.periodId,
+    legalEntityId: row.legalEntityId,
+    sourceType: row.sourceType,
+    sourceId: row.sourceId,
+    documentKind: row.documentKind,
+    documentRef: row.documentRef,
+    sunatStatus: row.sunatStatus,
+    statusLabel:
+      CONTABILIDAD_CPE_STATUS_LABELS[row.sunatStatus] ?? row.sunatStatus,
+    sunatResponseCode: row.sunatResponseCode,
+    sunatResponseMessage: row.sunatResponseMessage,
+    isSimulated: row.isSimulated,
+    ticket: row.ticket,
+    issueDate,
+    sendDeadline: row.sendDeadline ? toIsoDate(row.sendDeadline) : null,
+    sentAt: row.sentAt?.toISOString() ?? null,
+    acceptedAt: row.acceptedAt?.toISOString() ?? null,
+    xmlHash: row.xmlHash,
+    cdrReference: row.cdrReference,
+    providerCode: row.providerCode,
+    pdfUrl: row.pdfUrl,
+    xmlUrl: row.xmlUrl,
+    cdrUrl: row.cdrUrl,
+    hasXml: Boolean(row.xmlContent),
+    hasCdr: Boolean(row.cdrContent),
+    lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
 
 const templateInclude = {
   lines: {
@@ -101,6 +172,8 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
     private readonly prisma: PrismaService,
     @Inject(CONTABILIDAD_FINANCIAL_REPOSITORY)
     private readonly financial: ContabilidadFinancialRepository,
+    @Inject(CONTABILIDAD_TAX_PARAMETERS_REPOSITORY)
+    private readonly taxParameters: ContabilidadTaxParametersRepository,
   ) {}
 
   async listExchangeRates(
@@ -133,8 +206,8 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
       id: row.id,
       rateDate: toIsoDate(row.rateDate),
       currencyCode: row.currencyCode,
-      buyRate: Number(row.buyRate).toFixed(6),
-      sellRate: Number(row.sellRate).toFixed(6),
+      buyRate: formatExchangeRate(Number(row.buyRate)),
+      sellRate: formatExchangeRate(Number(row.sellRate)),
       source: row.source,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
@@ -146,9 +219,16 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
     input: UpsertExchangeRateInput,
   ): Promise<ContabilidadExchangeRateDto> {
     const rateDate = parseDateOnly(input.rateDate);
+    if (Number.isNaN(rateDate.getTime()))
+      throw new Error('Fecha del tipo de cambio no válida.');
     const currencyCode = input.currencyCode.trim().toUpperCase();
-    const buyRate = roundPenAmount(Number(input.buyRate));
-    const sellRate = roundPenAmount(Number(input.sellRate));
+    if (!/^[A-Z]{3}$/.test(currencyCode) || currencyCode === 'PEN')
+      throw new Error('Moneda no válida: use un código ISO distinto de PEN.');
+    // SBS: 3 decimales; compra ≤ venta y ambos > 0.
+    const { buyRate, sellRate } = normalizeExchangeRatePair(
+      input.buyRate,
+      input.sellRate,
+    );
 
     const row = await this.prisma.contabilidadExchangeRate.upsert({
       where: {
@@ -177,11 +257,65 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
       id: row.id,
       rateDate: toIsoDate(row.rateDate),
       currencyCode: row.currencyCode,
-      buyRate: Number(row.buyRate).toFixed(6),
-      sellRate: Number(row.sellRate).toFixed(6),
+      buyRate: formatExchangeRate(Number(row.buyRate)),
+      sellRate: formatExchangeRate(Number(row.sellRate)),
       source: row.source,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async deleteExchangeRate(
+    applicationId: string,
+    id: string,
+  ): Promise<ContabilidadExchangeRateDto | null> {
+    const row = await this.prisma.contabilidadExchangeRate.findFirst({
+      where: { applicationId, id },
+    });
+    if (!row) return null;
+    await this.prisma.contabilidadExchangeRate.delete({
+      where: { id: row.id },
+    });
+    return {
+      id: row.id,
+      rateDate: toIsoDate(row.rateDate),
+      currencyCode: row.currencyCode,
+      buyRate: formatExchangeRate(Number(row.buyRate)),
+      sellRate: formatExchangeRate(Number(row.sellRate)),
+      source: row.source,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  async resolveExchangeRate(
+    applicationId: string,
+    currencyCode: string,
+    date: string,
+    nature?: string,
+  ): Promise<ResolvedExchangeRateDto> {
+    const validNatures = Object.values(CONTABILIDAD_RATE_NATURE) as string[];
+    if (nature && !validNatures.includes(nature))
+      throw new Error('Naturaleza de la operación no válida.');
+    const resolved = await resolveExchangeRate(
+      this.prisma,
+      applicationId,
+      currencyCode,
+      date,
+      (nature as ContabilidadRateNature | undefined) ??
+        CONTABILIDAD_RATE_NATURE.LIABILITY,
+    );
+    return {
+      currencyCode: resolved.currencyCode,
+      requestedDate: resolved.requestedDate,
+      rateDate: resolved.rateDate,
+      isFallback: resolved.isFallback,
+      buyRate: formatExchangeRate(resolved.buyRate),
+      sellRate: formatExchangeRate(resolved.sellRate),
+      nature: resolved.nature,
+      side: resolved.side,
+      sideLabel: resolved.side === 'BUY' ? 'Compra' : 'Venta',
+      rate: formatExchangeRate(resolved.rate),
     };
   }
 
@@ -441,6 +575,8 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
         applicationId,
         ...(filters.periodId ? { periodId: filters.periodId } : {}),
         ...(filters.documentKind ? { documentKind: filters.documentKind } : {}),
+        ...(filters.sourceType ? { sourceType: filters.sourceType } : {}),
+        ...(filters.sourceId ? { sourceId: filters.sourceId } : {}),
         ...(q
           ? {
               OR: [
@@ -453,18 +589,56 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
       orderBy: [{ createdAt: 'desc' }],
     });
 
-    return rows.map((row) => ({
-      id: row.id,
-      periodId: row.periodId,
-      documentKind: row.documentKind,
-      documentRef: row.documentRef,
-      sunatStatus: row.sunatStatus,
-      xmlHash: row.xmlHash,
-      cdrReference: row.cdrReference,
-      notes: row.notes,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    }));
+    const issueDates = await this.sourceIssueDates(rows);
+    return rows.map((row) =>
+      mapElectronicLog(
+        row,
+        row.sourceId ? (issueDates.get(row.sourceId) ?? null) : null,
+      ),
+    );
+  }
+
+  /** Fecha de emisión de los comprobantes de origen (facturas y notas). */
+  private async sourceIssueDates(
+    rows: { sourceType: string | null; sourceId: string | null }[],
+  ): Promise<Map<string, string>> {
+    const ids = (type: string) => [
+      ...new Set(
+        rows
+          .filter((r) => r.sourceType === type && r.sourceId)
+          .map((r) => r.sourceId!),
+      ),
+    ];
+    const invoiceIds = ids(CONTABILIDAD_CPE_SOURCE_TYPE.SALES_INVOICE);
+    const creditIds = ids(CONTABILIDAD_CPE_SOURCE_TYPE.SALES_CREDIT_NOTE);
+    const debitIds = ids(CONTABILIDAD_CPE_SOURCE_TYPE.SALES_DEBIT_NOTE);
+    const select = { id: true, issueDate: true } as const;
+    const [invoices, credits, debits] = await Promise.all([
+      invoiceIds.length
+        ? this.prisma.contabilidadSalesInvoice.findMany({
+            where: { id: { in: invoiceIds } },
+            select,
+          })
+        : Promise.resolve([]),
+      creditIds.length
+        ? this.prisma.contabilidadSalesCreditNote.findMany({
+            where: { id: { in: creditIds } },
+            select,
+          })
+        : Promise.resolve([]),
+      debitIds.length
+        ? this.prisma.contabilidadSalesDebitNote.findMany({
+            where: { id: { in: debitIds } },
+            select,
+          })
+        : Promise.resolve([]),
+    ]);
+    return new Map(
+      [...invoices, ...credits, ...debits].map((r) => [
+        r.id,
+        toIsoDate(r.issueDate),
+      ]),
+    );
   }
 
   async createElectronicDocumentLog(
@@ -484,18 +658,7 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
       },
     });
 
-    return {
-      id: row.id,
-      periodId: row.periodId,
-      documentKind: row.documentKind,
-      documentRef: row.documentRef,
-      sunatStatus: row.sunatStatus,
-      xmlHash: row.xmlHash,
-      cdrReference: row.cdrReference,
-      notes: row.notes,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    };
+    return mapElectronicLog(row, null);
   }
 
   async getIncomeTaxSummary(
@@ -515,6 +678,12 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
     };
   }
 
+  /**
+   * Renta por régimen (RG 29.5%; RMT 10% hasta 15 UIT y 29.5% el exceso; RER
+   * cuota mensual 1.5% sin anual) con pagos a cuenta calculados por mes.
+   * Las retenciones de renta PRACTICADAS (4ta categoría) se muestran aparte y
+   * no reducen el impuesto propio; solo las SUFRIDAS son crédito.
+   */
   async getIncomeTaxDetail(
     applicationId: string,
     periodId: string,
@@ -524,32 +693,55 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
     });
     if (!period) throw new Error('Periodo no encontrado');
 
-    const company = await this.prisma.contabilidadCompanyProfile.findFirst({
-      where: { applicationId },
-    });
-
-    const stored =
-      await this.prisma.contabilidadIncomeTaxPeriodSummary.findUnique({
+    const [company, settings, tables, stored] = await Promise.all([
+      this.prisma.contabilidadCompanyProfile.findFirst({
+        where: { applicationId },
+      }),
+      this.prisma.contabilidadAppSettings.findUnique({
+        where: { applicationId },
+        select: {
+          taxRegime: true,
+          igvRateMode: true,
+          igvPercent: true,
+          incomeTaxCoefficient: true,
+        },
+      }),
+      this.taxParameters.loadTables(),
+      this.prisma.contabilidadIncomeTaxPeriodSummary.findUnique({
         where: { applicationId_periodId: { applicationId, periodId } },
-      });
+      }),
+    ]);
+
+    const params = taxParamsAt(
+      tables,
+      periodReferenceDate(period.year, period.month),
+      {
+        taxRegime: settings?.taxRegime,
+        igvRateMode: settings?.igvRateMode,
+        customIgvPercent: settings ? Number(settings.igvPercent) : null,
+      },
+    );
+    const regime = normalizeTaxRegime(settings?.taxRegime);
+    const coefficient =
+      settings?.incomeTaxCoefficient !== null &&
+      settings?.incomeTaxCoefficient !== undefined
+        ? Number(settings.incomeTaxCoefficient)
+        : null;
+    const generalRate = params.regime.annualRatePercent ?? 0;
 
     const adjustments = this.mapStoredAdjustments(stored);
-    const incomeStmt = await this.financial.getIncomeStatement(
-      applicationId,
-      periodId,
-    );
-    const totalIncome = Number(incomeStmt.income.total);
-    const totalExpenses = Number(incomeStmt.expenses.total);
-    const netIncome = Number(incomeStmt.netIncome);
-    const taxableBase = computeTaxableBase(netIncome, adjustments);
-    const estimatedTax = computeEstimatedIncomeTax(taxableBase);
     const rentaAccountBalance = await this.getRentaAccountBalance(
       applicationId,
       period,
     );
 
     const yearPeriods = await this.prisma.contabilidadPeriod.findMany({
-      where: { applicationId, year: period.year, month: { lte: period.month } },
+      where: {
+        applicationId,
+        legalEntityId: period.legalEntityId,
+        year: period.year,
+        month: { lte: period.month },
+      },
       orderBy: { month: 'asc' },
     });
     const yearPeriodIds = yearPeriods.map((p) => p.id);
@@ -562,18 +754,56 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
 
     let ytdNetIncome = 0;
     let ytdTaxableBase = 0;
+    let ytdNetRevenue = 0;
+    let ytdAdjustmentsNet = 0;
+    let computedAdvancesYtd = 0;
+    const advanceMonths: { computed: number; registered: number | null }[] = [];
     let accumulatedNet = 0;
+    let current: {
+      totalIncome: number;
+      totalExpenses: number;
+      netIncome: number;
+      taxableBase: number;
+      advance: ReturnType<typeof computeMonthlyAdvancePayment>;
+    } | null = null;
     const monthlyTrend: IncomeTaxDetailDto['monthlyTrend'] = [];
 
     for (const p of yearPeriods) {
       const er = await this.financial.getIncomeStatement(applicationId, p.id);
       const pNet = Number(er.netIncome);
-      const pAdj = this.mapStoredAdjustments(storedMap.get(p.id) ?? null);
+      const pRevenue = Number(er.income.total);
+      const pStored = storedMap.get(p.id) ?? null;
+      const pAdj = this.mapStoredAdjustments(pStored);
       const pTaxable = computeTaxableBase(pNet, pAdj);
-      const pTax = computeEstimatedIncomeTax(pTaxable);
+      ytdAdjustmentsNet += computeAdjustmentsNet(pAdj);
       ytdNetIncome += pNet;
       ytdTaxableBase += pTaxable;
+      ytdNetRevenue += pRevenue;
       accumulatedNet += pNet;
+      const advance = computeMonthlyAdvancePayment({
+        regime,
+        monthlyNetRevenue: pRevenue,
+        ytdNetRevenue,
+        uit: params.uit,
+        coefficient,
+        params: params.regime,
+      });
+      computedAdvancesYtd += advance.amount;
+      const registeredAdvance = pStored
+        ? Number(pStored.advancePaymentAmount)
+        : null;
+      advanceMonths.push({
+        computed: advance.amount,
+        registered: registeredAdvance,
+      });
+      const applied = resolveAppliedAdvancePayments([
+        { computed: advance.amount, registered: registeredAdvance },
+      ]).months[0];
+      // Estimación mensual referencial con la tasa general (o RER: cuota).
+      const pTax =
+        regime === 'RER'
+          ? advance.amount
+          : computeEstimatedIncomeTax(pTaxable, generalRate);
       monthlyTrend.push({
         periodId: p.id,
         year: p.year,
@@ -582,51 +812,109 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
         netIncome: formatPenAmount(pNet),
         estimatedTax: formatPenAmount(pTax),
         accumulatedNetIncome: formatPenAmount(accumulatedNet),
+        netRevenue: formatPenAmount(pRevenue),
+        advancePayment: formatPenAmount(advance.amount),
+        advanceRatePercent: advance.ratePercent.toFixed(2),
+        advanceMethod: advance.method,
+        appliedAdvancePayment: formatPenAmount(applied.amount),
+        appliedAdvanceSource: applied.source,
       });
+      if (p.id === periodId) {
+        current = {
+          totalIncome: pRevenue,
+          totalExpenses: Number(er.expenses.total),
+          netIncome: pNet,
+          taxableBase: pTaxable,
+          advance,
+        };
+      }
+    }
+    if (!current) {
+      const er = await this.financial.getIncomeStatement(
+        applicationId,
+        periodId,
+      );
+      const net = Number(er.netIncome);
+      current = {
+        totalIncome: Number(er.income.total),
+        totalExpenses: Number(er.expenses.total),
+        netIncome: net,
+        taxableBase: computeTaxableBase(net, adjustments),
+        advance: computeMonthlyAdvancePayment({
+          regime,
+          monthlyNetRevenue: Number(er.income.total),
+          ytdNetRevenue: Number(er.income.total),
+          uit: params.uit,
+          coefficient,
+          params: params.regime,
+        }),
+      };
     }
 
-    const ytdEstimatedTax = computeEstimatedIncomeTax(ytdTaxableBase);
+    const annual = computeAnnualIncomeTax(
+      regime,
+      ytdTaxableBase,
+      params.uit,
+      params.regime,
+    );
+    const ytdEstimatedTax =
+      regime === 'RER' ? roundPenAmount(computedAdvancesYtd) : annual.tax;
+    const periodTax =
+      regime === 'RER'
+        ? current.advance.amount
+        : computeEstimatedIncomeTax(current.taxableBase, generalRate);
 
-    const retentionsPeriodRows =
-      await this.prisma.contabilidadRetention.findMany({
-        where: {
-          applicationId,
-          periodId,
-          retentionType: CONTABILIDAD_RETENTION_TYPE.RENTA,
-          status: 'ACTIVE',
-        },
-        orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }],
-      });
-
-    const retentionsYtdAgg = await this.prisma.contabilidadRetention.aggregate({
-      where: {
-        applicationId,
-        periodId: { in: yearPeriodIds },
-        retentionType: CONTABILIDAD_RETENTION_TYPE.RENTA,
-        status: 'ACTIVE',
-      },
-      _sum: { amount: true },
-    });
-
-    const advancesYtdAgg =
-      await this.prisma.contabilidadIncomeTaxPeriodSummary.aggregate({
-        where: { applicationId, periodId: { in: yearPeriodIds } },
-        _sum: { advancePaymentAmount: true },
-      });
+    const renta4taWhere = {
+      applicationId,
+      retentionType: CONTABILIDAD_RETENTION_TYPE.RENTA,
+      status: 'ACTIVE',
+    };
+    const [retentionsPeriodRows, practicedYtdAgg, sufferedYtdAgg] =
+      await Promise.all([
+        this.prisma.contabilidadRetention.findMany({
+          where: {
+            ...renta4taWhere,
+            periodId,
+            direction: CONTABILIDAD_WITHHOLDING_DIRECTION.PRACTICED,
+          },
+          orderBy: [{ issueDate: 'desc' }, { createdAt: 'desc' }],
+        }),
+        this.prisma.contabilidadRetention.aggregate({
+          where: {
+            ...renta4taWhere,
+            periodId: { in: yearPeriodIds },
+            direction: CONTABILIDAD_WITHHOLDING_DIRECTION.PRACTICED,
+          },
+          _sum: { amount: true },
+        }),
+        this.prisma.contabilidadRetention.aggregate({
+          where: {
+            ...renta4taWhere,
+            periodId: { in: yearPeriodIds },
+            direction: CONTABILIDAD_WITHHOLDING_DIRECTION.SUFFERED,
+          },
+          _sum: { amount: true },
+        }),
+      ]);
 
     const retentionsPeriodTotal = retentionsPeriodRows.reduce(
       (sum, row) => sum + Number(row.amount),
       0,
     );
-    const retentionsYtdTotal = Number(retentionsYtdAgg._sum.amount ?? 0);
-    const advancePaymentsYtd = Number(
-      advancesYtdAgg._sum.advancePaymentAmount ?? 0,
-    );
-    const netTaxBalanceYtd = computeNetTaxBalance(
-      ytdEstimatedTax,
-      retentionsYtdTotal,
-      advancePaymentsYtd,
-    );
+    const practicedYtd = Number(practicedYtdAgg._sum.amount ?? 0);
+    const sufferedYtd = Number(sufferedYtdAgg._sum.amount ?? 0);
+    // Pagos a cuenta (regla única, mes a mes): el pagado registrado si existe;
+    // si no, el calculado. Ver resolveAppliedAdvancePayments.
+    const appliedAdvances = resolveAppliedAdvancePayments(advanceMonths);
+    const advancePaymentsYtd = appliedAdvances.total;
+    const netTaxBalanceYtd =
+      regime === 'RER'
+        ? 0
+        : computeNetTaxBalance(
+            ytdEstimatedTax,
+            sufferedYtd,
+            advancePaymentsYtd,
+          );
 
     return {
       periodId,
@@ -634,15 +922,18 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
       month: period.month,
       ruc: company?.ruc ?? '',
       legalName: company?.legalName ?? '',
-      incomeTaxRatePercent:
-        CONTABILIDAD_DEFAULT_INCOME_TAX_RATE_PERCENT.toFixed(2),
-      totalIncome: formatPenAmount(totalIncome),
-      totalExpenses: formatPenAmount(totalExpenses),
-      netIncomeBeforeTax: formatPenAmount(netIncome),
-      taxableBase: formatPenAmount(taxableBase),
-      estimatedTaxProvision: formatPenAmount(estimatedTax),
+      incomeTaxRatePercent: (regime === 'RER'
+        ? (params.regime.monthlyFinalRatePercent ?? 0)
+        : generalRate
+      ).toFixed(2),
+      totalIncome: formatPenAmount(current.totalIncome),
+      totalExpenses: formatPenAmount(current.totalExpenses),
+      netIncomeBeforeTax: formatPenAmount(current.netIncome),
+      taxableBase: formatPenAmount(current.taxableBase),
+      estimatedTaxProvision: formatPenAmount(periodTax),
       ytdNetIncome: formatPenAmount(ytdNetIncome),
       ytdTaxableBase: formatPenAmount(ytdTaxableBase),
+      ytdAdjustmentsNet: formatPenAmount(ytdAdjustmentsNet),
       ytdEstimatedTax: formatPenAmount(ytdEstimatedTax),
       rentaAccountBalance: formatPenAmount(rentaAccountBalance),
       adjustments: {
@@ -677,10 +968,42 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
         amount: formatPenAmount(Number(row.amount)),
       })),
       retentionsPeriodTotal: formatPenAmount(retentionsPeriodTotal),
-      retentionsYtdTotal: formatPenAmount(retentionsYtdTotal),
+      retentionsYtdTotal: formatPenAmount(practicedYtd),
+      sufferedRetentionsYtdTotal: formatPenAmount(sufferedYtd),
       advancePaymentsYtd: formatPenAmount(advancePaymentsYtd),
+      registeredAdvanceMonths: appliedAdvances.registeredMonths,
       netTaxBalanceYtd: formatPenAmount(netTaxBalanceYtd),
       monthlyTrend,
+      taxRegime: regime,
+      taxRegimeLabel:
+        CONTABILIDAD_TAX_REGIMES.find((r) => r.code === regime)?.label ??
+        regime,
+      uit: formatPenAmount(params.uit),
+      uitYear: params.uitYear,
+      uitIsProvisional: params.uitIsProvisional,
+      hasAnnualReturn: annual.hasAnnualReturn,
+      ytdTaxBrackets: annual.brackets.map((b) => ({
+        label: b.label,
+        base: formatPenAmount(b.base),
+        ratePercent: b.ratePercent.toFixed(2),
+        tax: formatPenAmount(b.tax),
+      })),
+      advancePayment: {
+        method: current.advance.method,
+        methodLabel:
+          CONTABILIDAD_ADVANCE_METHOD_LABELS[current.advance.method] ??
+          current.advance.method,
+        ratePercent: current.advance.ratePercent.toFixed(2),
+        base: formatPenAmount(current.advance.base),
+        amount: formatPenAmount(current.advance.amount),
+        coefficient:
+          current.advance.method === CONTABILIDAD_ADVANCE_METHOD.COEFFICIENT &&
+          coefficient !== null
+            ? coefficient.toFixed(4)
+            : null,
+      },
+      computedAdvancePaymentsYtd: formatPenAmount(computedAdvancesYtd),
+      ytdNetRevenue: formatPenAmount(ytdNetRevenue),
     };
   }
 
@@ -789,7 +1112,8 @@ export class ContabilidadExtensionsPrismaRepository implements ContabilidadExten
         journalEntry: {
           applicationId,
           periodId: { in: periodIds.map((p) => p.id) },
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+          // POSTED + REVERSED: el original revertido y su espejo se compensan.
+          status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
         },
         account: { code: CONTABILIDAD_RENTA_ACCOUNT_CODE },
       },

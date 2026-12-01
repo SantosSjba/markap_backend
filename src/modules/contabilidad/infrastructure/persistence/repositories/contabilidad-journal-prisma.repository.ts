@@ -1,14 +1,25 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   formatDateOnly,
   parseDateOnly,
+  todayDateOnlyLima,
 } from '../../../../../shared/domain/utils/peru-date.util';
 import {
   Atomic,
   PrismaService,
 } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
-import { CONTABILIDAD_JOURNAL_STATUS } from '../../../domain/constants/contabilidad-journal.defaults';
+import {
+  CONTABILIDAD_AUDIT_ACTION,
+  CONTABILIDAD_AUDIT_ENTITY_TYPE,
+} from '../../../domain/constants/contabilidad-audit.defaults';
+import {
+  CONTABILIDAD_JOURNAL_ENTRY_KIND,
+  CONTABILIDAD_JOURNAL_STATUS,
+} from '../../../domain/constants/contabilidad-journal.defaults';
+import { CONTABILIDAD_PERIOD_STATUS } from '../../../domain/constants/contabilidad-period.defaults';
+import type { ContabilidadAuditRepository } from '../../../domain/repositories/contabilidad-audit.repository';
+import { CONTABILIDAD_AUDIT_REPOSITORY } from '../../../domain/repositories/contabilidad-audit.repository';
 import type {
   ContabilidadJournalEntryDetailDto,
   ContabilidadJournalEntryListItemDto,
@@ -16,6 +27,7 @@ import type {
   ContabilidadJournalRepository,
   CreateContabilidadJournalEntryInput,
   ListContabilidadJournalEntriesFilters,
+  ReverseContabilidadJournalEntryOptions,
   UpdateContabilidadJournalEntryInput,
 } from '../../../domain/repositories/contabilidad-journal.repository';
 import {
@@ -24,12 +36,23 @@ import {
   roundPenAmount,
 } from '../../../domain/utils/contabilidad-journal-amounts';
 import {
+  journalReversalViolation,
+  resolveReversalDate,
+  reversalDateViolation,
+} from '../../../domain/utils/contabilidad-journal-rules.util';
+import {
   convertForeignToPen,
   FUNCTIONAL_CURRENCY,
   normalizeCurrencyCode,
   parseExchangeRate,
+  rateNatureForAccountType,
 } from '../../../domain/utils/contabilidad-multicurrency.util';
-import { ContabilidadJournalPrismaMapper } from '../mappers/contabilidad-journal-prisma.mapper';
+import { resolveExchangeRate } from '../helpers/contabilidad-exchange-rate.resolver';
+import {
+  ContabilidadJournalPrismaMapper,
+  journalLinkedSourceCount,
+  journalLinkedSources,
+} from '../mappers/contabilidad-journal-prisma.mapper';
 
 const lineInclude = {
   account: { select: { code: true, name: true } },
@@ -38,7 +61,13 @@ const lineInclude = {
 
 const detailInclude = {
   lines: { orderBy: { lineNumber: 'asc' as const }, include: lineInclude },
-  _count: { select: { lines: true } },
+  _count: { select: { lines: true, ...journalLinkedSourceCount } },
+  reversalOf: { select: { id: true, entryNumber: true } },
+  reversals: {
+    select: { id: true, entryNumber: true, entryDate: true, status: true },
+    orderBy: { createdAt: 'desc' as const },
+    take: 1,
+  },
 } as const;
 
 interface NormalizedLine {
@@ -54,9 +83,17 @@ interface NormalizedLine {
   description: string | null;
 }
 
+const VALID_ENTRY_KINDS = new Set<string>(
+  Object.values(CONTABILIDAD_JOURNAL_ENTRY_KIND),
+);
+
 @Injectable()
 export class ContabilidadJournalPrismaRepository implements ContabilidadJournalRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(CONTABILIDAD_AUDIT_REPOSITORY)
+    private readonly audit: ContabilidadAuditRepository,
+  ) {}
 
   async list(
     applicationId: string,
@@ -67,6 +104,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     if (filters.legalEntityId) where.legalEntityId = filters.legalEntityId;
     if (filters.periodId) where.periodId = filters.periodId;
     if (filters.status) where.status = filters.status;
+    if (filters.entryKind) where.entryKind = filters.entryKind;
 
     if (filters.dateFrom || filters.dateTo) {
       where.entryDate = {};
@@ -77,7 +115,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     const q = filters.search?.trim();
     if (q) {
       const asNumber = Number(q);
-      if (Number.isFinite(asNumber) && asNumber > 0) {
+      if (Number.isInteger(asNumber) && asNumber > 0) {
         where.OR = [
           { description: { contains: q, mode: 'insensitive' } },
           { entryNumber: asNumber },
@@ -130,10 +168,6 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       applicationId,
       input.periodId,
     );
-    const entryNumber = await this.nextEntryNumber(
-      legalEntityId,
-      input.periodId,
-    );
     const entryDate = this.parseEntryDate(input.entryDate);
 
     const row = await this.prisma.contabilidadJournalEntry.create({
@@ -141,30 +175,35 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
         applicationId,
         legalEntityId,
         periodId: input.periodId,
-        entryNumber,
+        // Los borradores no consumen correlativo: se numera al contabilizar.
+        entryNumber: 0,
         entryDate,
         description: input.description.trim(),
         status: CONTABILIDAD_JOURNAL_STATUS.DRAFT,
+        entryKind: this.entryKind(input.entryKind),
+        sourceType: input.sourceType ?? null,
+        sourceId: input.sourceId ?? null,
         totalDebit: totals.debit,
         totalCredit: totals.credit,
         createdBy: createdBy ?? null,
-        lines: {
-          create: normalized.map((line, index) => ({
-            lineNumber: index + 1,
-            accountId: line.accountId,
-            debit: line.debit,
-            credit: line.credit,
-            foreignCurrency: line.foreignCurrency,
-            foreignAmount: line.foreignAmount,
-            exchangeRate: line.exchangeRate,
-            costCenterId: line.costCenterId,
-            auxiliaryRuc: line.auxiliaryRuc,
-            auxiliaryDoc: line.auxiliaryDoc,
-            description: line.description,
-          })),
-        },
+        lines: { create: this.lineCreates(normalized) },
       },
       include: detailInclude,
+    });
+
+    await this.audit.create({
+      applicationId,
+      legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: row.id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_CREATE,
+      userId: createdBy ?? null,
+      summary: `Borrador registrado: ${row.description}`,
+      payload: {
+        entryDate: formatDateOnly(row.entryDate),
+        totalDebit: totals.debit,
+        totalCredit: totals.credit,
+      },
     });
 
     return ContabilidadJournalPrismaMapper.toDetail(row);
@@ -175,6 +214,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     applicationId: string,
     id: string,
     input: UpdateContabilidadJournalEntryInput,
+    updatedBy?: string | null,
   ): Promise<ContabilidadJournalEntryDetailDto> {
     await this.lockEntry(id);
     const existing = await this.prisma.contabilidadJournalEntry.findFirst({
@@ -194,49 +234,55 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       : null;
     const totals = normalized ? this.computeTotals(normalized) : null;
 
-    const row = await this.prisma.$transaction(async (tx) => {
-      if (normalized) {
-        await tx.contabilidadJournalEntryLine.deleteMany({
-          where: { journalEntryId: id },
-        });
-      }
-
-      return tx.contabilidadJournalEntry.update({
-        where: { id },
-        data: {
-          entryDate: input.entryDate
-            ? this.parseEntryDate(input.entryDate)
-            : undefined,
-          description: input.description?.trim(),
-          totalDebit: totals ? totals.debit : undefined,
-          totalCredit: totals ? totals.credit : undefined,
-          lines: normalized
-            ? {
-                create: normalized.map((line, index) => ({
-                  lineNumber: index + 1,
-                  accountId: line.accountId,
-                  debit: line.debit,
-                  credit: line.credit,
-                  foreignCurrency: line.foreignCurrency,
-                  foreignAmount: line.foreignAmount,
-                  exchangeRate: line.exchangeRate,
-                  costCenterId: line.costCenterId,
-                  auxiliaryRuc: line.auxiliaryRuc,
-                  auxiliaryDoc: line.auxiliaryDoc,
-                  description: line.description,
-                })),
-              }
-            : undefined,
-        },
-        include: detailInclude,
+    if (normalized) {
+      await this.prisma.contabilidadJournalEntryLine.deleteMany({
+        where: { journalEntryId: id },
       });
+    }
+
+    const row = await this.prisma.contabilidadJournalEntry.update({
+      where: { id },
+      data: {
+        entryDate: input.entryDate
+          ? this.parseEntryDate(input.entryDate)
+          : undefined,
+        description: input.description?.trim(),
+        entryKind: input.entryKind
+          ? this.entryKind(input.entryKind)
+          : undefined,
+        totalDebit: totals ? totals.debit : undefined,
+        totalCredit: totals ? totals.credit : undefined,
+        updatedBy: updatedBy ?? undefined,
+        lines: normalized
+          ? { create: this.lineCreates(normalized) }
+          : undefined,
+      },
+      include: detailInclude,
+    });
+
+    await this.audit.create({
+      applicationId,
+      legalEntityId: existing.legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_UPDATE,
+      userId: updatedBy ?? null,
+      summary: `Borrador actualizado: ${row.description}`,
+      payload: {
+        totalDebit: Number(row.totalDebit),
+        totalCredit: Number(row.totalCredit),
+      },
     });
 
     return ContabilidadJournalPrismaMapper.toDetail(row);
   }
 
   @Atomic()
-  async deleteDraft(applicationId: string, id: string): Promise<void> {
+  async deleteDraft(
+    applicationId: string,
+    id: string,
+    deletedBy?: string | null,
+  ): Promise<void> {
     await this.lockEntry(id);
     const existing = await this.prisma.contabilidadJournalEntry.findFirst({
       where: { applicationId, id },
@@ -246,6 +292,16 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       throw new Error('Solo se pueden eliminar asientos en borrador.');
     }
     await this.prisma.contabilidadJournalEntry.delete({ where: { id } });
+    await this.audit.create({
+      applicationId,
+      legalEntityId: existing.legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_DELETE,
+      userId: deletedBy ?? null,
+      summary: `Borrador eliminado: ${existing.description}`,
+      payload: { entryDate: formatDateOnly(existing.entryDate) },
+    });
   }
 
   @Atomic()
@@ -266,7 +322,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     if (existing.status !== CONTABILIDAD_JOURNAL_STATUS.DRAFT) {
       throw new Error('Solo se pueden contabilizar asientos en borrador.');
     }
-    if (existing.period.status !== 'OPEN') {
+    if (existing.period.status !== CONTABILIDAD_PERIOD_STATUS.OPEN) {
       throw new Error('El periodo contable está cerrado.');
     }
     if (existing.lines.length < 2)
@@ -280,24 +336,40 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       );
     }
 
-    const row = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.contabilidadJournalEntry.update({
-        where: { id },
-        data: {
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-          postedBy: postedBy ?? null,
-          postedAt: new Date(),
-        },
-        include: detailInclude,
-      });
+    const entryNumber = await this.nextEntryNumber(
+      existing.legalEntityId,
+      existing.periodId,
+    );
 
-      const accountIds = existing.lines.map((line) => line.accountId);
-      await tx.contabilidadAccount.updateMany({
-        where: { applicationId, id: { in: accountIds } },
-        data: { hasMovements: true },
-      });
+    const row = await this.prisma.contabilidadJournalEntry.update({
+      where: { id },
+      data: {
+        entryNumber,
+        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        postedBy: postedBy ?? null,
+        postedAt: new Date(),
+      },
+      include: detailInclude,
+    });
 
-      return updated;
+    await this.markAccountsWithMovements(
+      applicationId,
+      existing.lines.map((line) => line.accountId),
+    );
+    await this.audit.create({
+      applicationId,
+      legalEntityId: existing.legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_POST,
+      userId: postedBy ?? null,
+      summary: `Asiento N° ${entryNumber} publicado`,
+      payload: {
+        entryNumber,
+        entryDate: formatDateOnly(existing.entryDate),
+        totalDebit,
+        totalCredit,
+      },
     });
 
     return ContabilidadJournalPrismaMapper.toDetail(row);
@@ -308,80 +380,139 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     applicationId: string,
     id: string,
     postedBy?: string | null,
+    options: ReverseContabilidadJournalEntryOptions = {},
   ): Promise<ContabilidadJournalEntryDetailDto> {
-    await // eslint-disable-next-line no-restricted-properties -- Bloqueo transaccional de lectura; no modifica filas.
-    this.prisma
-      .$queryRaw`SELECT p.id FROM contabilidad_periods p JOIN contabilidad_journal_entries e ON e.period_id = p.id WHERE e.id = ${id} FOR SHARE OF p`;
     await this.lockEntry(id);
     const original = await this.prisma.contabilidadJournalEntry.findFirst({
       where: { applicationId, id },
-      include: { lines: { orderBy: { lineNumber: 'asc' } }, period: true },
+      include: {
+        lines: { orderBy: { lineNumber: 'asc' } },
+        period: true,
+        _count: { select: journalLinkedSourceCount },
+      },
     });
     if (!original) throw new Error('Asiento contable no encontrado.');
-    if (original.status !== CONTABILIDAD_JOURNAL_STATUS.POSTED) {
-      throw new Error('Solo se pueden revertir asientos contabilizados.');
+
+    const origin = options.origin ?? 'DOCUMENT';
+    const violation = journalReversalViolation(
+      {
+        status: original.status,
+        entryKind: original.entryKind,
+        reversalOfId: original.reversalOfId,
+        linkedSources: journalLinkedSources(original),
+      },
+      origin,
+    );
+    if (violation) throw new Error(violation);
+
+    const originalDate = formatDateOnly(original.entryDate);
+    const reversalDate = resolveReversalDate({
+      requestedDate: options.reversalDate,
+      originalDate,
+      originalPeriodOpen:
+        original.period.status === CONTABILIDAD_PERIOD_STATUS.OPEN,
+      today: todayDateOnlyLima(),
+    });
+    const dateViolation = reversalDateViolation(reversalDate, originalDate);
+    if (dateViolation) throw new Error(dateViolation);
+
+    const parsedReversalDate = this.parseEntryDate(reversalDate);
+    const targetPeriod = await this.prisma.contabilidadPeriod.findFirst({
+      where: {
+        applicationId,
+        legalEntityId: original.legalEntityId,
+        year: parsedReversalDate.getUTCFullYear(),
+        month: parsedReversalDate.getUTCMonth() + 1,
+      },
+    });
+    if (!targetPeriod) {
+      throw new Error(
+        'No existe el periodo contable de la fecha de reversión. Créelo antes de revertir.',
+      );
     }
-    if (original.period.status !== 'OPEN') {
-      throw new Error('El periodo contable está cerrado.');
+    await this.lockPeriod(targetPeriod.id);
+    if (targetPeriod.status !== CONTABILIDAD_PERIOD_STATUS.OPEN) {
+      throw new Error(
+        'El periodo de la fecha de reversión está cerrado. Indique una fecha de un periodo abierto.',
+      );
     }
 
     const entryNumber = await this.nextEntryNumber(
       original.legalEntityId,
-      original.periodId,
+      targetPeriod.id,
     );
 
-    const row = await this.prisma.$transaction(async (tx) => {
-      await tx.contabilidadJournalEntry.update({
-        where: { id },
-        data: { status: CONTABILIDAD_JOURNAL_STATUS.REVERSED },
-      });
-
-      const reversal = await tx.contabilidadJournalEntry.create({
-        data: {
-          applicationId,
-          legalEntityId: original.legalEntityId,
-          periodId: original.periodId,
-          entryNumber,
-          entryDate: original.entryDate,
-          description: `Reversa de asiento N° ${original.entryNumber} — ${original.description}`,
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-          totalDebit: original.totalCredit,
-          totalCredit: original.totalDebit,
-          reversalOfId: original.id,
-          createdBy: postedBy ?? null,
-          postedBy: postedBy ?? null,
-          postedAt: new Date(),
-          lines: {
-            create: original.lines.map((line, index) => ({
-              lineNumber: index + 1,
-              accountId: line.accountId,
-              debit: line.credit,
-              credit: line.debit,
-              foreignCurrency: line.foreignCurrency,
-              foreignAmount: line.foreignAmount,
-              exchangeRate: line.exchangeRate,
-              costCenterId: line.costCenterId,
-              auxiliaryRuc: line.auxiliaryRuc,
-              auxiliaryDoc: line.auxiliaryDoc,
-              description: line.description
-                ? `Reversa: ${line.description}`
-                : 'Reversa',
-            })),
-          },
-        },
-        include: detailInclude,
-      });
-
-      const accountIds = original.lines.map((line) => line.accountId);
-      await tx.contabilidadAccount.updateMany({
-        where: { applicationId, id: { in: accountIds } },
-        data: { hasMovements: true },
-      });
-
-      return reversal;
+    await this.prisma.contabilidadJournalEntry.update({
+      where: { id },
+      data: { status: CONTABILIDAD_JOURNAL_STATUS.REVERSED },
     });
 
-    return ContabilidadJournalPrismaMapper.toDetail(row);
+    const originalLabel =
+      original.entryNumber > 0 ? `N° ${original.entryNumber}` : 'sin número';
+    const reason = options.reason?.trim();
+    const reversal = await this.prisma.contabilidadJournalEntry.create({
+      data: {
+        applicationId,
+        legalEntityId: original.legalEntityId,
+        periodId: targetPeriod.id,
+        entryNumber,
+        entryDate: parsedReversalDate,
+        description: `Reversa de asiento ${originalLabel} — ${original.description}${reason ? ` (${reason})` : ''}`,
+        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        entryKind: CONTABILIDAD_JOURNAL_ENTRY_KIND.REVERSION,
+        sourceType: original.sourceType,
+        sourceId: original.sourceId,
+        totalDebit: original.totalCredit,
+        totalCredit: original.totalDebit,
+        reversalOfId: original.id,
+        createdBy: postedBy ?? null,
+        postedBy: postedBy ?? null,
+        postedAt: new Date(),
+        lines: {
+          create: original.lines.map((line, index) => ({
+            lineNumber: index + 1,
+            accountId: line.accountId,
+            debit: line.credit,
+            credit: line.debit,
+            foreignCurrency: line.foreignCurrency,
+            foreignAmount: line.foreignAmount,
+            exchangeRate: line.exchangeRate,
+            costCenterId: line.costCenterId,
+            auxiliaryRuc: line.auxiliaryRuc,
+            auxiliaryDoc: line.auxiliaryDoc,
+            description: line.description
+              ? `Reversa: ${line.description}`
+              : 'Reversa',
+          })),
+        },
+      },
+      include: detailInclude,
+    });
+
+    await this.markAccountsWithMovements(
+      applicationId,
+      original.lines.map((line) => line.accountId),
+    );
+    await this.audit.create({
+      applicationId,
+      legalEntityId: original.legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_REVERSE,
+      userId: postedBy ?? null,
+      summary: `Reversa del asiento ${originalLabel} con el asiento N° ${entryNumber}`,
+      payload: {
+        origin,
+        originalEntryId: id,
+        reversalEntryId: reversal.id,
+        reversalEntryNumber: entryNumber,
+        reversalDate,
+        reversalPeriodId: targetPeriod.id,
+        reason: reason ?? null,
+      },
+    });
+
+    return ContabilidadJournalPrismaMapper.toDetail(reversal);
   }
 
   @Atomic()
@@ -409,7 +540,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       where: { applicationId, id: input.periodId },
     });
     if (!period) throw new Error('Periodo contable no encontrado.');
-    if (period.status !== 'OPEN')
+    if (period.status !== CONTABILIDAD_PERIOD_STATUS.OPEN)
       throw new Error('El periodo contable está cerrado.');
 
     const entryNumber = await this.nextEntryNumber(
@@ -417,54 +548,89 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       input.periodId,
     );
     const entryDate = this.parseEntryDate(input.entryDate);
+    const entryKind = this.entryKind(input.entryKind);
 
-    const row = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.contabilidadJournalEntry.create({
-        data: {
-          applicationId,
-          legalEntityId: period.legalEntityId,
-          periodId: input.periodId,
-          entryNumber,
-          entryDate,
-          description: input.description.trim(),
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-          totalDebit: totals.debit,
-          totalCredit: totals.credit,
-          createdBy: postedBy ?? null,
-          postedBy: postedBy ?? null,
-          postedAt: new Date(),
-          lines: {
-            create: normalized.map((line, index) => ({
-              lineNumber: index + 1,
-              accountId: line.accountId,
-              debit: line.debit,
-              credit: line.credit,
-              foreignCurrency: line.foreignCurrency,
-              foreignAmount: line.foreignAmount,
-              exchangeRate: line.exchangeRate,
-              costCenterId: line.costCenterId,
-              auxiliaryRuc: line.auxiliaryRuc,
-              auxiliaryDoc: line.auxiliaryDoc,
-              description: line.description,
-            })),
-          },
-        },
-        include: {
-          lines: { orderBy: { lineNumber: 'asc' }, include: lineInclude },
-          _count: { select: { lines: true } },
-        },
-      });
+    const row = await this.prisma.contabilidadJournalEntry.create({
+      data: {
+        applicationId,
+        legalEntityId: period.legalEntityId,
+        periodId: input.periodId,
+        entryNumber,
+        entryDate,
+        description: input.description.trim(),
+        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        entryKind,
+        sourceType: input.sourceType ?? null,
+        sourceId: input.sourceId ?? null,
+        totalDebit: totals.debit,
+        totalCredit: totals.credit,
+        createdBy: postedBy ?? null,
+        postedBy: postedBy ?? null,
+        postedAt: new Date(),
+        lines: { create: this.lineCreates(normalized) },
+      },
+      include: detailInclude,
+    });
 
-      const accountIds = normalized.map((line) => line.accountId);
-      await tx.contabilidadAccount.updateMany({
-        where: { applicationId, id: { in: accountIds } },
-        data: { hasMovements: true },
-      });
-
-      return created;
+    await this.markAccountsWithMovements(
+      applicationId,
+      normalized.map((line) => line.accountId),
+    );
+    await this.audit.create({
+      applicationId,
+      legalEntityId: period.legalEntityId,
+      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
+      entityId: row.id,
+      action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_AUTO_POST,
+      userId: postedBy ?? null,
+      summary: `Asiento N° ${entryNumber} generado: ${row.description}`,
+      payload: {
+        entryNumber,
+        entryKind,
+        sourceType: input.sourceType ?? null,
+        sourceId: input.sourceId ?? null,
+        entryDate: formatDateOnly(entryDate),
+        totalDebit: totals.debit,
+        totalCredit: totals.credit,
+      },
     });
 
     return ContabilidadJournalPrismaMapper.toDetail(row);
+  }
+
+  private entryKind(value?: string | null): string {
+    if (!value) return CONTABILIDAD_JOURNAL_ENTRY_KIND.NORMAL;
+    if (!VALID_ENTRY_KINDS.has(value))
+      throw new Error('Clase de asiento no válida.');
+    return value;
+  }
+
+  private lineCreates(normalized: NormalizedLine[]) {
+    return normalized.map((line, index) => ({
+      lineNumber: index + 1,
+      accountId: line.accountId,
+      debit: line.debit,
+      credit: line.credit,
+      foreignCurrency: line.foreignCurrency,
+      foreignAmount: line.foreignAmount,
+      exchangeRate: line.exchangeRate,
+      costCenterId: line.costCenterId,
+      auxiliaryRuc: line.auxiliaryRuc,
+      auxiliaryDoc: line.auxiliaryDoc,
+      description: line.description,
+    }));
+  }
+
+  private async markAccountsWithMovements(
+    applicationId: string,
+    accountIds: string[],
+  ): Promise<void> {
+    const unique = [...new Set(accountIds)];
+    if (!unique.length) return;
+    await this.prisma.contabilidadAccount.updateMany({
+      where: { applicationId, id: { in: unique }, hasMovements: false },
+      data: { hasMovements: true },
+    });
   }
 
   private async resolvePeriodLegalEntityId(
@@ -493,7 +659,11 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       .$queryRaw`SELECT id FROM contabilidad_periods WHERE id = ${periodId} FOR SHARE`;
   }
 
-  /** Debe llamarse dentro de una transacción: serializa la numeración por periodo. */
+  /**
+   * Siguiente correlativo del periodo. Debe llamarse dentro de una transacción:
+   * el bloqueo consultivo serializa la numeración por entidad y periodo, y solo
+   * los asientos contabilizados consumen número (sin huecos).
+   */
   private async nextEntryNumber(
     legalEntityId: string,
     periodId: string,
@@ -502,7 +672,7 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     this.prisma
       .$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`journal:${legalEntityId}:${periodId}`}))`;
     const last = await this.prisma.contabilidadJournalEntry.findFirst({
-      where: { legalEntityId, periodId },
+      where: { legalEntityId, periodId, entryNumber: { gt: 0 } },
       orderBy: { entryNumber: 'desc' },
       select: { entryNumber: true },
     });
@@ -526,28 +696,6 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
     return { debit, credit };
   }
 
-  private async lookupExchangeRate(
-    applicationId: string,
-    currencyCode: string,
-    rateDate: string,
-  ): Promise<number> {
-    const row = await this.prisma.contabilidadExchangeRate.findUnique({
-      where: {
-        applicationId_rateDate_currencyCode: {
-          applicationId,
-          rateDate: parseDateOnly(rateDate),
-          currencyCode,
-        },
-      },
-    });
-    if (!row) {
-      throw new Error(
-        `No hay tipo de cambio registrado para ${currencyCode} en ${rateDate}`,
-      );
-    }
-    return parseExchangeRate(Number(row.sellRate));
-  }
-
   private async normalizeLines(
     applicationId: string,
     lines: ContabilidadJournalLineInput[],
@@ -566,9 +714,28 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       if (debit > 0 && credit > 0)
         throw new Error('Una línea no puede tener debe y haber a la vez.');
 
+      const account = await this.prisma.contabilidadAccount.findFirst({
+        where: { applicationId, id: line.accountId },
+      });
+      if (!account || !account.isActive)
+        throw new Error('Cuenta contable no encontrada.');
+      if (!account.isMovement)
+        throw new Error(
+          `La cuenta ${account.code} es una cuenta título; use una subcuenta de movimiento.`,
+        );
+
+      if (line.costCenterId) {
+        const cc = await this.prisma.contabilidadCostCenter.findFirst({
+          where: { applicationId, id: line.costCenterId, isActive: true },
+        });
+        if (!cc) throw new Error('Centro de costo no encontrado.');
+      }
+
       const foreignCurrencyInput = line.foreignCurrency?.trim()
         ? normalizeCurrencyCode(line.foreignCurrency)
         : null;
+      const isForeign =
+        !!foreignCurrencyInput && foreignCurrencyInput !== FUNCTIONAL_CURRENCY;
       const foreignAmountRaw =
         line.foreignAmount != null && line.foreignAmount !== ''
           ? parsePenAmount(line.foreignAmount)
@@ -578,18 +745,23 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
       let storedForeignAmount: number | null = null;
       let storedExchangeRate: number | null = null;
 
-      if (
-        foreignCurrencyInput &&
-        foreignCurrencyInput !== FUNCTIONAL_CURRENCY &&
-        foreignAmountRaw > 0
-      ) {
+      if (isForeign && line.fxAdjustment) {
+        // Ajuste por diferencia de cambio: solo soles, moneda sin importe.
+        const rate = parseExchangeRate(line.exchangeRate);
+        storedForeignCurrency = foreignCurrencyInput;
+        storedForeignAmount = 0;
+        storedExchangeRate = Number.isFinite(rate) ? rate : null;
+      } else if (isForeign && foreignAmountRaw > 0) {
         let rate = parseExchangeRate(line.exchangeRate);
         if (!Number.isFinite(rate)) {
-          rate = await this.lookupExchangeRate(
+          const resolved = await resolveExchangeRate(
+            this.prisma,
             applicationId,
             foreignCurrencyInput,
             entryDate,
+            rateNatureForAccountType(account.accountType),
           );
+          rate = resolved.rate;
         }
         const penFromForeign = convertForeignToPen(foreignAmountRaw, rate);
         if (debit > 0) {
@@ -605,27 +777,11 @@ export class ContabilidadJournalPrismaRepository implements ContabilidadJournalR
         storedForeignAmount = foreignAmountRaw;
         storedExchangeRate = rate;
       } else if (
-        foreignCurrencyInput &&
-        foreignCurrencyInput !== FUNCTIONAL_CURRENCY &&
+        isForeign &&
         line.foreignAmount != null &&
         line.foreignAmount !== ''
       ) {
         throw new Error('Importe en moneda extranjera no válido');
-      }
-
-      const account = await this.prisma.contabilidadAccount.findFirst({
-        where: { applicationId, id: line.accountId },
-      });
-      if (!account || !account.isActive)
-        throw new Error('Cuenta contable no encontrada.');
-      if (!account.isMovement)
-        throw new Error('La cuenta debe ser una cuenta de movimiento.');
-
-      if (line.costCenterId) {
-        const cc = await this.prisma.contabilidadCostCenter.findFirst({
-          where: { applicationId, id: line.costCenterId, isActive: true },
-        });
-        if (!cc) throw new Error('Centro de costo no encontrado.');
       }
 
       normalized.push({

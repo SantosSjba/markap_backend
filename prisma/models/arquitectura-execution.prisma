@@ -46,7 +46,7 @@ model ArquitecturaExecutionEvidence {
 
   project ArquitecturaProject        @relation(fields: [projectId], references: [id], onDelete: Cascade)
   task    ArquitecturaExecutionTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  archivo GenArchivo?            @relation("ArquitecturaExecutionEvidenceArchivo", fields: [archivoId], references: [id], onDelete: SetNull)
+  archivo GenArchivo?                @relation("ArquitecturaExecutionEvidenceArchivo", fields: [archivoId], references: [id], onDelete: SetNull)
 
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
   createdBy String?  @map("created_by")

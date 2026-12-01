@@ -22,7 +22,9 @@ import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.gu
 import { ContabilidadTreasuryOperationsService } from '../../application/services/contabilidad-treasury-operations.service';
 import type { ListTreasuryMovementsFilters } from '../../domain/repositories/contabilidad-treasury.repository';
 import { ToggleReconciledDto } from '../dtos/contabilidad/contabilidad-reconciliation.dto';
+import { CancelDocumentDto } from '../dtos/contabilidad/contabilidad-document-cancel.dto';
 import {
+  CloseReconciliationDto,
   CreateBankAccountDto,
   CreateCashBoxDto,
   CreateTreasuryMovementDto,
@@ -112,6 +114,8 @@ export class ContabilidadTreasuryController {
     @Query('dateTo') dateTo?: string,
     @Query('search') search?: string,
     @Query('unreconciledOnly') unreconciledOnly?: string,
+    @Query('status') status?: string,
+    @Query('originType') originType?: string,
   ) {
     const filters: ListTreasuryMovementsFilters = {
       periodId,
@@ -123,6 +127,8 @@ export class ContabilidadTreasuryController {
       dateTo,
       search,
       unreconciledOnly: unreconciledOnly === 'true',
+      status,
+      originType,
     };
     return this.treasury.listMovements(applicationSlug, filters);
   }
@@ -137,6 +143,70 @@ export class ContabilidadTreasuryController {
   ) {
     return this.treasury.createMovement(
       applicationSlug,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Post('movements/:id/cancel')
+  @ApiOperation({
+    summary: 'Anular movimiento manual (revierte su asiento)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelMovement(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.treasury.cancelMovement(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Get('transfers')
+  @ApiOperation({
+    summary:
+      'Listar transferencias (ambas patas, importes, diferencia de cambio y estado)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'status', required: false, enum: ['ACTIVE', 'CANCELLED'] })
+  @ApiQuery({ name: 'dateFrom', required: false })
+  @ApiQuery({ name: 'dateTo', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  listTransfers(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('periodId') periodId?: string,
+    @Query('status') status?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.treasury.listTransfers(applicationSlug, {
+      periodId,
+      status,
+      dateFrom,
+      dateTo,
+      search,
+    });
+  }
+
+  @Post('transfers/:transferGroupId/cancel')
+  @ApiOperation({ summary: 'Anular transferencia (ambos movimientos)' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelTransfer(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('transferGroupId') transferGroupId: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.treasury.cancelTransfer(
+      applicationSlug,
+      transferGroupId,
       body,
       req.user?.sub ?? null,
     );
@@ -190,8 +260,15 @@ export class ContabilidadTreasuryController {
   closeReconciliation(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Body() body: CloseReconciliationDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.treasury.closeReconciliation(applicationSlug, id);
+    return this.treasury.closeReconciliation(
+      applicationSlug,
+      id,
+      body ?? {},
+      req.user?.sub ?? null,
+    );
   }
 
   @Patch('reconciliations/:id/movements/:movementId')

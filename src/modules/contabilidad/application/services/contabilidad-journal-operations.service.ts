@@ -5,12 +5,13 @@ import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { EntityNotFoundException } from '../../../../shared/domain/exceptions/domain.exception';
 import { parseDateOnly } from '../../../../shared/domain/utils/peru-date.util';
 import {
-  CONTABILIDAD_AUDIT_ACTION,
-  CONTABILIDAD_AUDIT_ENTITY_TYPE,
-} from '../../domain/constants/contabilidad-audit.defaults';
-import {
+  CONTABILIDAD_JOURNAL_ENTRY_KIND,
+  CONTABILIDAD_JOURNAL_ENTRY_KIND_LABELS,
+  CONTABILIDAD_JOURNAL_SOURCE_TYPE_LABELS,
   CONTABILIDAD_JOURNAL_STATUS,
   CONTABILIDAD_JOURNAL_STATUS_LABELS,
+  CONTABILIDAD_MANUAL_ENTRY_KINDS,
+  type ContabilidadJournalEntryKind,
 } from '../../domain/constants/contabilidad-journal.defaults';
 import { CONTABILIDAD_PERIOD_STATUS } from '../../domain/constants/contabilidad-period.defaults';
 import type {
@@ -23,7 +24,6 @@ import { CONTABILIDAD_JOURNAL_REPOSITORY } from '../../domain/repositories/conta
 import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
 import { parsePenAmount } from '../../domain/utils/contabilidad-journal-amounts';
-import { ContabilidadAuditOperationsService } from './contabilidad-audit-operations.service';
 import { ContabilidadContextService } from './contabilidad-context.service';
 
 @Injectable()
@@ -36,8 +36,30 @@ export class ContabilidadJournalOperationsService {
     @Inject(CONTABILIDAD_PERIOD_REPOSITORY)
     private readonly periods: ContabilidadPeriodRepository,
     private readonly context: ContabilidadContextService,
-    private readonly audit: ContabilidadAuditOperationsService,
   ) {}
+
+  private labels() {
+    return {
+      statusLabels: CONTABILIDAD_JOURNAL_STATUS_LABELS,
+      entryKindLabels: CONTABILIDAD_JOURNAL_ENTRY_KIND_LABELS,
+      sourceTypeLabels: CONTABILIDAD_JOURNAL_SOURCE_TYPE_LABELS,
+    };
+  }
+
+  /** Los asientos manuales solo pueden ser normales o de ajuste. */
+  private manualEntryKind(value?: string | null): ContabilidadJournalEntryKind {
+    if (!value) return CONTABILIDAD_JOURNAL_ENTRY_KIND.NORMAL;
+    if (
+      !CONTABILIDAD_MANUAL_ENTRY_KINDS.includes(
+        value as ContabilidadJournalEntryKind,
+      )
+    ) {
+      throw new BadRequestException(
+        'Un asiento manual solo puede ser normal o de ajuste.',
+      );
+    }
+    return value as ContabilidadJournalEntryKind;
+  }
 
   private async assertOpenPeriod(applicationId: string, periodId: string) {
     const period = await this.periods.findPeriodById(applicationId, periodId);
@@ -103,10 +125,7 @@ export class ContabilidadJournalOperationsService {
       ...filters,
       legalEntityId,
     });
-    return {
-      entries,
-      statusLabels: CONTABILIDAD_JOURNAL_STATUS_LABELS,
-    };
+    return { entries, ...this.labels() };
   }
 
   async getById(applicationSlug: string | undefined, id: string) {
@@ -115,10 +134,7 @@ export class ContabilidadJournalOperationsService {
     const entry = await this.journal.findById(applicationId, id);
     if (!entry)
       throw new EntityNotFoundException('ContabilidadJournalEntry', id);
-    return {
-      entry,
-      statusLabels: CONTABILIDAD_JOURNAL_STATUS_LABELS,
-    };
+    return { entry, ...this.labels() };
   }
 
   async create(
@@ -136,6 +152,7 @@ export class ContabilidadJournalOperationsService {
     const period = await this.assertOpenPeriod(applicationId, body.periodId);
     this.assertEntryDateInPeriod(body.entryDate, period.year, period.month);
     this.validateDraftLines(body.lines);
+    const entryKind = this.manualEntryKind(body.entryKind);
 
     try {
       return await this.journal.createDraft(
@@ -145,6 +162,7 @@ export class ContabilidadJournalOperationsService {
           entryDate: body.entryDate,
           description: body.description.trim(),
           lines: body.lines,
+          entryKind,
         },
         userId,
       );
@@ -157,6 +175,7 @@ export class ContabilidadJournalOperationsService {
     applicationSlug: string | undefined,
     id: string,
     body: UpdateContabilidadJournalEntryInput,
+    userId?: string | null,
   ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
@@ -191,19 +210,32 @@ export class ContabilidadJournalOperationsService {
     if (body.lines) {
       this.validateDraftLines(body.lines);
     }
+    const entryKind = body.entryKind
+      ? this.manualEntryKind(body.entryKind)
+      : undefined;
 
     try {
-      return await this.journal.updateDraft(applicationId, id, {
-        entryDate: body.entryDate,
-        description: body.description?.trim(),
-        lines: body.lines,
-      });
+      return await this.journal.updateDraft(
+        applicationId,
+        id,
+        {
+          entryDate: body.entryDate,
+          description: body.description?.trim(),
+          lines: body.lines,
+          entryKind,
+        },
+        userId,
+      );
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
   }
 
-  async deleteDraft(applicationSlug: string | undefined, id: string) {
+  async deleteDraft(
+    applicationSlug: string | undefined,
+    id: string,
+    userId?: string | null,
+  ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
     const existing = await this.journal.findById(applicationId, id);
@@ -216,7 +248,7 @@ export class ContabilidadJournalOperationsService {
     }
 
     try {
-      await this.journal.deleteDraft(applicationId, id);
+      await this.journal.deleteDraft(applicationId, id, userId);
       return { ok: true };
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
@@ -248,32 +280,24 @@ export class ContabilidadJournalOperationsService {
     }
 
     try {
-      const posted = await this.journal.post(applicationId, id, userId);
-      await this.audit.log({
-        applicationId,
-        legalEntityId: period.legalEntityId,
-        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
-        entityId: id,
-        action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_POST,
-        userId: userId ?? null,
-        summary: `Asiento N° ${posted.entryNumber} publicado`,
-        payload: {
-          entryNumber: posted.entryNumber,
-          entryDate: posted.entryDate,
-          totalDebit: posted.totalDebit,
-          totalCredit: posted.totalCredit,
-        },
-      });
-      return posted;
+      // El número correlativo y la auditoría se registran en la misma transacción.
+      return await this.journal.post(applicationId, id, userId);
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
   }
 
+  /**
+   * Reversión manual desde el libro diario: crea un asiento espejo con su propia
+   * fecha (por defecto la del original si su periodo sigue abierto, si no la de
+   * hoy). No revierte reversiones, asientos de cierre/apertura ni asientos de
+   * documentos (esos se deshacen anulando el documento).
+   */
   async reverse(
     applicationSlug: string | undefined,
     id: string,
     userId?: string | null,
+    options?: { reversalDate?: string | null; reason?: string | null },
   ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
@@ -281,36 +305,18 @@ export class ContabilidadJournalOperationsService {
     if (!existing)
       throw new EntityNotFoundException('ContabilidadJournalEntry', id);
 
-    const period = await this.periods.findPeriodById(
-      applicationId,
-      existing.periodId,
-    );
-    if (!period)
-      throw new EntityNotFoundException(
-        'ContabilidadPeriod',
-        existing.periodId,
-      );
-    if (period.status !== CONTABILIDAD_PERIOD_STATUS.OPEN) {
-      throw new BadRequestException('El periodo contable está cerrado.');
+    if (options?.reversalDate) {
+      const date = parseDateOnly(options.reversalDate);
+      if (Number.isNaN(date.getTime()))
+        throw new BadRequestException('Fecha de reversión no válida.');
     }
 
     try {
-      const reversed = await this.journal.reverse(applicationId, id, userId);
-      await this.audit.log({
-        applicationId,
-        legalEntityId: period.legalEntityId,
-        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_ENTRY,
-        entityId: id,
-        action: CONTABILIDAD_AUDIT_ACTION.JOURNAL_REVERSE,
-        userId: userId ?? null,
-        summary: `Reversa del asiento N° ${existing.entryNumber}`,
-        payload: {
-          originalEntryId: id,
-          reversalEntryId: reversed.id,
-          reversalEntryNumber: reversed.entryNumber,
-        },
+      return await this.journal.reverse(applicationId, id, userId, {
+        origin: 'MANUAL',
+        reversalDate: options?.reversalDate ?? null,
+        reason: options?.reason ?? null,
       });
-      return reversed;
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }

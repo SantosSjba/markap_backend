@@ -14,6 +14,8 @@ export interface ContabilidadAccountDto {
   isSystem: boolean;
   sortOrder: number;
   hasMovements: boolean;
+  chartVersion: string;
+  analyticalDestinationCode: string | null;
   children?: ContabilidadAccountDto[];
 }
 
@@ -29,15 +31,21 @@ export interface ContabilidadAccountFlatDto {
   isSystem: boolean;
   sortOrder: number;
   hasMovements: boolean;
+  /** Versión del plan de cuentas (PCGE_2019). */
+  chartVersion: string;
+  /** Cuenta 9x de destino para gastos 6x (asiento de destino del cierre anual). */
+  analyticalDestinationCode: string | null;
 }
 
 export interface CreateContabilidadAccountInput {
   parentId: string;
   code: string;
   name: string;
-  accountType: string;
+  /** Se hereda de la cuenta padre; si se envía debe coincidir. */
+  accountType?: string;
   isMovement: boolean;
   sortOrder?: number;
+  analyticalDestinationCode?: string | null;
 }
 
 export interface UpdateContabilidadAccountInput {
@@ -47,6 +55,7 @@ export interface UpdateContabilidadAccountInput {
   isMovement?: boolean;
   sortOrder?: number;
   isActive?: boolean;
+  analyticalDestinationCode?: string | null;
 }
 
 export interface ImportPcgeResultDto {

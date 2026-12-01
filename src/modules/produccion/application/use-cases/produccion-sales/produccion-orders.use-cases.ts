@@ -296,7 +296,10 @@ export class UpdateProduccionOrderUseCase {
       if (exchangeRate !== record.exchangeRate)
         patch.exchangeRate = exchangeRate;
     }
-    if (c.discountAmount != null && c.discountAmount !== record.discountAmount) {
+    if (
+      c.discountAmount != null &&
+      c.discountAmount !== record.discountAmount
+    ) {
       // Fuera de PENDING el cambio comercial ya responde 409 al escribir.
       if (
         record.status === 'PENDING' &&

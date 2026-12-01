@@ -19,6 +19,11 @@ export interface ListContabilidadAuditLogsFilters {
   action?: string;
   dateFrom?: string;
   dateTo?: string;
+  userId?: string;
+  /** Texto libre sobre el resumen del registro. */
+  search?: string;
+  /** Página (1…n). */
+  page?: number;
   limit?: number;
 }
 
@@ -31,6 +36,8 @@ export interface ContabilidadAuditLogDto {
   entityId: string | null;
   action: string;
   userId: string | null;
+  /** Nombre del usuario (o null si fue una operación del sistema). */
+  userName: string | null;
   summary: string | null;
   payload: Record<string, unknown> | null;
   createdAt: string;
@@ -43,5 +50,17 @@ export interface ContabilidadAuditRepository {
   list(
     applicationId: string,
     filters: ListContabilidadAuditLogsFilters,
-  ): Promise<ContabilidadAuditLogDto[]>;
+  ): Promise<ContabilidadAuditLogPage>;
+  /** Usuarios que aparecen en el log (para el filtro). */
+  listUsers(
+    applicationId: string,
+    legalEntityId?: string,
+  ): Promise<{ id: string; name: string }[]>;
+}
+
+export interface ContabilidadAuditLogPage {
+  logs: ContabilidadAuditLogDto[];
+  total: number;
+  page: number;
+  limit: number;
 }

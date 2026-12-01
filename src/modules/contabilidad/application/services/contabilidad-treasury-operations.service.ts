@@ -10,13 +10,18 @@ import { CONTABILIDAD_PERIOD_STATUS } from '../../domain/constants/contabilidad-
 import {
   CONTABILIDAD_RECONCILIATION_STATUS_LABELS,
   CONTABILIDAD_TREASURY_MOVEMENT_TYPE_LABELS,
+  CONTABILIDAD_TREASURY_ORIGIN_TYPE,
+  CONTABILIDAD_TREASURY_ORIGIN_TYPE_LABELS,
   CONTABILIDAD_TREASURY_SOURCE_TYPE,
 } from '../../domain/constants/contabilidad-treasury.defaults';
+import { CONTABILIDAD_DOCUMENT_STATUS_LABELS } from '../../domain/constants/contabilidad-documents.defaults';
 import type { ContabilidadAccountRepository } from '../../domain/repositories/contabilidad-account.repository';
 import { CONTABILIDAD_ACCOUNT_REPOSITORY } from '../../domain/repositories/contabilidad-account.repository';
 import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
 import type {
+  CancelTreasuryDocumentInput,
+  CloseReconciliationInput,
   ContabilidadTreasuryRepository,
   CreateBankAccountInput,
   CreateCashBoxInput,
@@ -29,6 +34,11 @@ import type {
 } from '../../domain/repositories/contabilidad-treasury.repository';
 import { CONTABILIDAD_TREASURY_REPOSITORY } from '../../domain/repositories/contabilidad-treasury.repository';
 import { parsePenAmount } from '../../domain/utils/contabilidad-journal-amounts';
+import { treasuryOffsetViolation } from '../../domain/utils/contabilidad-settlement.util';
+import {
+  groupTreasuryTransfers,
+  treasuryTransferTotals,
+} from '../../domain/utils/contabilidad-treasury-transfers.util';
 
 const CONTABILIDAD_SLUG = 'contabilidad';
 
@@ -217,6 +227,40 @@ export class ContabilidadTreasuryOperationsService {
     return {
       movements,
       movementTypeLabels: CONTABILIDAD_TREASURY_MOVEMENT_TYPE_LABELS,
+      originTypeLabels: CONTABILIDAD_TREASURY_ORIGIN_TYPE_LABELS,
+      statusLabels: CONTABILIDAD_DOCUMENT_STATUS_LABELS,
+    };
+  }
+
+  /**
+   * Transferencias agrupadas por `transferGroupId` con sus dos patas, importes
+   * por moneda y en soles, diferencia de cambio y estado.
+   */
+  async listTransfers(
+    applicationSlug: string | undefined,
+    filters: {
+      periodId?: string;
+      status?: string;
+      dateFrom?: string;
+      dateTo?: string;
+      search?: string;
+    },
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const movements = await this.treasury.listMovements(applicationId, {
+      periodId: filters.periodId || undefined,
+      dateFrom: filters.dateFrom || undefined,
+      dateTo: filters.dateTo || undefined,
+      search: filters.search || undefined,
+      originType: CONTABILIDAD_TREASURY_ORIGIN_TYPE.TRANSFER,
+    });
+    const all = groupTreasuryTransfers(movements);
+    const status = filters.status?.trim().toUpperCase();
+    const transfers = status ? all.filter((t) => t.status === status) : all;
+    return {
+      transfers,
+      totals: treasuryTransferTotals(all),
+      statusLabels: CONTABILIDAD_DOCUMENT_STATUS_LABELS,
     };
   }
 
@@ -245,6 +289,8 @@ export class ContabilidadTreasuryOperationsService {
     if (!offset?.isActive || !offset.isMovement) {
       throw new BadRequestException('Cuenta de contrapartida no válida.');
     }
+    const offsetViolation = treasuryOffsetViolation(offset.code);
+    if (offsetViolation) throw new BadRequestException(offsetViolation);
 
     if (
       body.sourceType === CONTABILIDAD_TREASURY_SOURCE_TYPE.CASH &&
@@ -282,6 +328,13 @@ export class ContabilidadTreasuryOperationsService {
     const amount = parsePenAmount(body.amount);
     if (Number.isNaN(amount) || amount <= 0) {
       throw new BadRequestException('Importe debe ser mayor a cero.');
+    }
+    if (body.toAmount != null && body.toAmount !== '') {
+      const toAmount = parsePenAmount(body.toAmount);
+      if (Number.isNaN(toAmount) || toAmount <= 0)
+        throw new BadRequestException(
+          'El importe recibido debe ser mayor a cero.',
+        );
     }
     if (!body.description?.trim())
       throw new BadRequestException('La glosa es obligatoria.');
@@ -404,10 +457,67 @@ export class ContabilidadTreasuryOperationsService {
     }
   }
 
-  async closeReconciliation(applicationSlug: string | undefined, id: string) {
+  async closeReconciliation(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CloseReconciliationInput,
+    userId?: string | null,
+  ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     try {
-      return await this.treasury.closeReconciliation(applicationId, id);
+      return await this.treasury.closeReconciliation(
+        applicationId,
+        id,
+        body,
+        userId,
+      );
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  async cancelMovement(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelTreasuryDocumentInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const existing = await this.treasury.findMovementById(applicationId, id);
+    if (!existing)
+      throw new EntityNotFoundException('ContabilidadTreasuryMovement', id);
+    if (existing.transferGroupId) {
+      throw new BadRequestException(
+        'Es parte de una transferencia: anule la transferencia completa.',
+      );
+    }
+    try {
+      return await this.treasury.cancelMovement(
+        applicationId,
+        id,
+        body,
+        userId,
+      );
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  async cancelTransfer(
+    applicationSlug: string | undefined,
+    transferGroupId: string,
+    body: CancelTreasuryDocumentInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      const movements = await this.treasury.cancelTransfer(
+        applicationId,
+        transferGroupId,
+        body,
+        userId,
+      );
+      return { movements };
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }

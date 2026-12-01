@@ -33,24 +33,25 @@ export class CreatePerceptionDto implements CreatePerceptionInput {
           error: 'El campo «tipo de percepción» es obligatorio.',
         }),
     ),
-    customerRuc: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «RUC del cliente» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «RUC del cliente» es obligatorio.',
-        }),
+    customerRuc: optionalValue(
+      z.string({ error: 'El campo «RUC del cliente» debe ser un texto.' }),
     ),
-    customerName: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «nombre del cliente» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «nombre del cliente» es obligatorio.',
-        }),
+    customerName: optionalValue(
+      z.string({ error: 'El campo «nombre del cliente» debe ser un texto.' }),
+    ),
+    direction: optionalValue(
+      z.enum(['PRACTICED', 'SUFFERED'], {
+        error:
+          'El campo «dirección» debe ser PRACTICED (practicada) o SUFFERED (sufrida).',
+      }),
     ),
     salesInvoiceId: optionalValue(
       z.string({ error: 'El campo «comprobante de venta» debe ser un texto.' }),
+    ),
+    purchaseInvoiceId: optionalValue(
+      z.string({
+        error: 'El campo «comprobante de compra» debe ser un texto.',
+      }),
     ),
     issueDate: dateOnlyInput.refine(isProvided, {
       error: 'El campo «fecha de emisión» es obligatorio.',
@@ -60,26 +61,19 @@ export class CreatePerceptionDto implements CreatePerceptionInput {
     }),
     ratePercent: optionalValue(amountInput),
     amount: optionalValue(amountInput),
-    sourceType: z
-      .enum(['CASH', 'BANK'], {
+    sourceType: optionalValue(
+      z.enum(['CASH', 'BANK'], {
         error: 'El campo «origen de fondos» no es una opción permitida.',
-      })
-      .refine(isProvided, {
-        error: 'El campo «origen de fondos» es obligatorio.',
       }),
+    ),
     cashBoxId: optionalValue(
       z.string({ error: 'El campo «caja» debe ser un texto.' }),
     ),
     bankAccountId: optionalValue(
       z.string({ error: 'El campo «cuenta bancaria» debe ser un texto.' }),
     ),
-    description: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «descripción» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «descripción» es obligatorio.',
-        }),
+    description: optionalValue(
+      z.string({ error: 'El campo «descripción» debe ser un texto.' }),
     ),
   });
 
@@ -87,11 +81,19 @@ export class CreatePerceptionDto implements CreatePerceptionInput {
 
   perceptionType!: string;
 
-  customerRuc!: string;
+  /** PRACTICED: la empresa es agente (venta, Dr 1212 / Cr 40113). SUFFERED: el proveedor percibió (compra, Dr 40113 / Cr 421). */
+  direction?: 'PRACTICED' | 'SUFFERED';
 
-  customerName!: string;
+  /** Se toman del comprobante vinculado si se omiten. */
+  customerRuc?: string | null;
 
+  customerName?: string | null;
+
+  /** Obligatorio si es practicada. */
   salesInvoiceId?: string | null;
+
+  /** Obligatorio si es sufrida. */
+  purchaseInvoiceId?: string | null;
 
   issueDate!: string;
 
@@ -101,13 +103,14 @@ export class CreatePerceptionDto implements CreatePerceptionInput {
 
   amount?: number | string;
 
-  sourceType!: 'CASH' | 'BANK';
+  /** @deprecated La percepción ya no genera movimiento de caja: se cobra con el comprobante. */
+  sourceType?: 'CASH' | 'BANK' | null;
 
   cashBoxId?: string | null;
 
   bankAccountId?: string | null;
 
-  description!: string;
+  description?: string | null;
 }
 
 export class CreateRetentionDto implements CreateRetentionInput {
@@ -129,25 +132,15 @@ export class CreateRetentionDto implements CreateRetentionInput {
           error: 'El campo «tipo de retención» es obligatorio.',
         }),
     ),
-    counterpartyRuc: z.preprocess(
-      primitiveText,
-      z
-        .string({
-          error: 'El campo «RUC de la contraparte» debe ser un texto.',
-        })
-        .refine(isProvided, {
-          error: 'El campo «RUC de la contraparte» es obligatorio.',
-        }),
+    counterpartyRuc: optionalValue(
+      z.string({
+        error: 'El campo «RUC de la contraparte» debe ser un texto.',
+      }),
     ),
-    counterpartyName: z.preprocess(
-      primitiveText,
-      z
-        .string({
-          error: 'El campo «nombre de la contraparte» debe ser un texto.',
-        })
-        .refine(isProvided, {
-          error: 'El campo «nombre de la contraparte» es obligatorio.',
-        }),
+    counterpartyName: optionalValue(
+      z.string({
+        error: 'El campo «nombre de la contraparte» debe ser un texto.',
+      }),
     ),
     documentType: optionalValue(
       z.string({ error: 'El campo «tipo de documento» debe ser un texto.' }),
@@ -169,15 +162,31 @@ export class CreateRetentionDto implements CreateRetentionInput {
     purchaseInvoiceId: optionalValue(
       z.string({ error: 'El campo «factura de compra» debe ser un texto.' }),
     ),
+    direction: optionalValue(
+      z.enum(['PRACTICED', 'SUFFERED'], {
+        error:
+          'El campo «dirección» debe ser PRACTICED (practicada) o SUFFERED (sufrida).',
+      }),
+    ),
+    salesInvoiceId: optionalValue(
+      z.string({ error: 'El campo «comprobante de venta» debe ser un texto.' }),
+    ),
   });
 
   periodId!: string;
 
   retentionType!: string;
 
-  counterpartyRuc!: string;
+  /** PRACTICED: la empresa retuvo (compra, Dr 421 / Cr 40114). SUFFERED: el cliente retuvo (venta, Dr 40114 / Cr 1212). */
+  direction?: 'PRACTICED' | 'SUFFERED';
 
-  counterpartyName!: string;
+  /** Obligatorio si es sufrida. */
+  salesInvoiceId?: string | null;
+
+  /** Se toman del comprobante vinculado si se omiten. */
+  counterpartyRuc?: string | null;
+
+  counterpartyName?: string | null;
 
   documentType?: string | null;
 
@@ -247,27 +256,26 @@ export class CreateDetraccionDto implements CreateDetraccionInput {
           error: 'El campo «periodo contable» es obligatorio.',
         }),
     ),
+    direction: optionalValue(
+      z.enum(['PRACTICED', 'SUFFERED'], {
+        error:
+          'El campo «dirección» debe ser PRACTICED (practicada) o SUFFERED (sufrida).',
+      }),
+    ),
     purchaseInvoiceId: optionalValue(
       z.string({ error: 'El campo «factura de compra» debe ser un texto.' }),
+    ),
+    salesInvoiceId: optionalValue(
+      z.string({ error: 'El campo «comprobante de venta» debe ser un texto.' }),
     ),
     rateId: optionalValue(
       z.string({ error: 'El campo «tasa» debe ser un texto.' }),
     ),
-    supplierRuc: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «RUC del proveedor» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «RUC del proveedor» es obligatorio.',
-        }),
+    supplierRuc: optionalValue(
+      z.string({ error: 'El campo «RUC del proveedor» debe ser un texto.' }),
     ),
-    supplierName: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «nombre del proveedor» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «nombre del proveedor» es obligatorio.',
-        }),
+    supplierName: optionalValue(
+      z.string({ error: 'El campo «nombre del proveedor» debe ser un texto.' }),
     ),
     certificateNumber: z.preprocess(
       primitiveText,
@@ -289,13 +297,21 @@ export class CreateDetraccionDto implements CreateDetraccionInput {
 
   periodId!: string;
 
+  /** PRACTICED: compra (la empresa deposita al proveedor). SUFFERED: venta (el cliente depositó en la cuenta BN de la empresa). */
+  direction?: 'PRACTICED' | 'SUFFERED';
+
+  /** Obligatorio si es practicada. */
   purchaseInvoiceId?: string | null;
+
+  /** Obligatorio si es sufrida. */
+  salesInvoiceId?: string | null;
 
   rateId?: string | null;
 
-  supplierRuc!: string;
+  /** Se toman del comprobante vinculado si se omiten. */
+  supplierRuc?: string | null;
 
-  supplierName!: string;
+  supplierName?: string | null;
 
   certificateNumber!: string;
 

@@ -1,4 +1,7 @@
-import { RequiresApplication } from '../../../../shared/presentation/decorators/application-access.decorators';
+import {
+  RequiresAccessLevel,
+  RequiresApplication,
+} from '../../../../shared/presentation/decorators/application-access.decorators';
 import {
   Body,
   Controller,
@@ -20,7 +23,13 @@ import type { Response } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadCpeOperationsService } from '../../application/services/contabilidad-cpe-operations.service';
 import { CONTABILIDAD_CPE_PROVIDER } from '../../domain/constants/contabilidad-cpe.defaults';
-import { UpsertCpeProviderConfigDto } from '../dtos/contabilidad/contabilidad-electronic.dto';
+import {
+  EmitSalesNoteDto,
+  SendDailySummaryDto,
+  TestCpeProviderConfigDto,
+  UpsertCpeProviderConfigDto,
+  VoidSalesInvoicesDto,
+} from '../dtos/contabilidad/contabilidad-electronic.dto';
 
 @ApiTags('Contabilidad — Facturación electrónica CPE')
 @RequiresApplication('contabilidad')
@@ -42,7 +51,11 @@ export class ContabilidadCpeController {
   }
 
   @Put('provider-config')
-  @ApiOperation({ summary: 'Guardar configuración OSE/PSE' })
+  @RequiresAccessLevel('ADMIN')
+  @ApiOperation({
+    summary:
+      'Guardar configuración OSE/PSE (token cifrado; solo administradores)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'legalEntityId', required: false })
   saveProviderConfig(
@@ -57,6 +70,38 @@ export class ContabilidadCpeController {
     );
   }
 
+  @Post('provider-config/test')
+  @RequiresAccessLevel('ADMIN')
+  @ApiOperation({
+    summary:
+      'Probar conexión con el OSE/PSE (consulta inofensiva; solo administradores)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'legalEntityId', required: false })
+  testProviderConfig(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('legalEntityId') legalEntityId?: string,
+    @Body() body?: TestCpeProviderConfigDto,
+  ) {
+    return this.cpe.testProviderConnection(
+      applicationSlug,
+      legalEntityId,
+      body ?? {},
+    );
+  }
+
+  @Post('documents/:logId/refresh-status')
+  @ApiOperation({
+    summary: 'Consultar en el OSE/PSE el estado de un envío pendiente',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  refreshDocumentStatus(
+    @Param('logId') logId: string,
+    @Query('applicationSlug') applicationSlug?: string,
+  ) {
+    return this.cpe.refreshDocumentStatus(applicationSlug, logId);
+  }
+
   @Post('emit/sales-invoices/:invoiceId')
   @ApiOperation({ summary: 'Emitir electrónicamente un comprobante de venta' })
   @ApiQuery({ name: 'applicationSlug', required: false })
@@ -67,6 +112,86 @@ export class ContabilidadCpeController {
     @Query('legalEntityId') legalEntityId?: string,
   ) {
     return this.cpe.emitSalesInvoice(applicationSlug, legalEntityId, invoiceId);
+  }
+
+  @Post('emit/sales-credit-notes/:noteId')
+  @ApiOperation({
+    summary: 'Emitir electrónicamente una nota de crédito de venta',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'legalEntityId', required: false })
+  emitSalesCreditNote(
+    @Param('noteId') noteId: string,
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('legalEntityId') legalEntityId?: string,
+    @Body() body?: EmitSalesNoteDto,
+  ) {
+    return this.cpe.emitSalesNote(
+      applicationSlug,
+      legalEntityId,
+      noteId,
+      'CREDIT',
+      body?.reasonCode ?? undefined,
+    );
+  }
+
+  @Post('emit/sales-debit-notes/:noteId')
+  @ApiOperation({
+    summary: 'Emitir electrónicamente una nota de débito de venta',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'legalEntityId', required: false })
+  emitSalesDebitNote(
+    @Param('noteId') noteId: string,
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('legalEntityId') legalEntityId?: string,
+    @Body() body?: EmitSalesNoteDto,
+  ) {
+    return this.cpe.emitSalesNote(
+      applicationSlug,
+      legalEntityId,
+      noteId,
+      'DEBIT',
+      body?.reasonCode ?? undefined,
+    );
+  }
+
+  @Post('emit/daily-summary')
+  @ApiOperation({
+    summary: 'Enviar resumen diario de boletas de una fecha (plazo 7 días)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'legalEntityId', required: false })
+  sendDailySummary(
+    @Body() body: SendDailySummaryDto,
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('legalEntityId') legalEntityId?: string,
+  ) {
+    return this.cpe.sendDailySummary(
+      applicationSlug,
+      legalEntityId,
+      body.issueDate,
+    );
+  }
+
+  @Post('emit/voided-documents')
+  @ApiOperation({
+    summary:
+      'Comunicación de baja de facturas (plazo 7 días; luego nota de crédito)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'legalEntityId', required: false })
+  voidSalesInvoices(
+    @Body() body: VoidSalesInvoicesDto,
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('legalEntityId') legalEntityId?: string,
+  ) {
+    return this.cpe.voidInvoices(
+      applicationSlug,
+      legalEntityId,
+      body.invoiceIds,
+      body.reason,
+    );
   }
 
   @Get('documents/:logId/xml')

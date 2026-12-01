@@ -5,10 +5,13 @@ import {
   Get,
   Param,
   Patch,
+  Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -18,6 +21,7 @@ import {
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadConfigOperationsService } from '../../application/services/contabilidad-config-operations.service';
 import {
+  ContabilidadSetupDto,
   PatchDocumentSeriesDto,
   UpdateCompanyProfileDto,
   UpdateContabilidadSettingsDto,
@@ -36,7 +40,7 @@ export class ContabilidadConfigController {
   @Get('bootstrap')
   @ApiOperation({
     summary:
-      'Inicialización contable: empresa, entidades legales, periodos, PCGE, tesorería y tributos',
+      'Contexto contable (solo lectura): empresa, entidades legales, periodos del año y series. Indica setupRequired si falta la configuración inicial',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'legalEntityId', required: false })
@@ -57,6 +61,37 @@ export class ContabilidadConfigController {
       legalEntityId,
       parsedYear,
     );
+  }
+
+  @Post('setup')
+  @ApiOperation({
+    summary:
+      'Configuración inicial (idempotente): catálogos, PCGE, tesorería, tributos y periodos del año anterior, actual y siguiente',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  setup(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Body() body: ContabilidadSetupDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.contabilidadConfig.setup(
+      applicationSlug,
+      body.legalEntityId || undefined,
+      body.year ? Number(body.year) : undefined,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Get('document-series')
+  @ApiOperation({
+    summary:
+      'Series SUNAT configuradas con el siguiente número (sin reservarlo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  listDocumentSeries(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+  ) {
+    return this.contabilidadConfig.listDocumentSeries(applicationSlug);
   }
 
   @Put('company')

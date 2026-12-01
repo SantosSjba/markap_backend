@@ -306,12 +306,16 @@ describe('Pagos del pedido', () => {
   it('pago en una moneda distinta a la del pedido → 400', async () => {
     const { support, repo } = withOrder();
     const err = await rejectWith(
-      new CreateProduccionOrderPaymentUseCase(support, storage).execute('o1', SLUG, {
-        kind: 'DEPOSIT',
-        amount: 500,
-        currency: 'USD',
-        paidAt: '2026-11-20',
-      }),
+      new CreateProduccionOrderPaymentUseCase(support, storage).execute(
+        'o1',
+        SLUG,
+        {
+          kind: 'DEPOSIT',
+          amount: 500,
+          currency: 'USD',
+          paidAt: '2026-11-20',
+        },
+      ),
     );
     expect(err).toBeInstanceOf(BadRequestException);
     expect(err.message).toContain('moneda del pedido (PEN)');
@@ -419,12 +423,10 @@ describe('Pagos del pedido', () => {
 
   it('PATCH de pago solo cambia notas / referencia / método / fecha / voucher', async () => {
     const { support } = withOrder({ payments: [payment({ id: 'p1' })] });
-    const res = await new UpdateProduccionOrderPaymentUseCase(support, storage).execute(
-      'o1',
-      'p1',
-      SLUG,
-      { reference: 'OP-9', methodCode: 'CASH' },
-    );
+    const res = await new UpdateProduccionOrderPaymentUseCase(
+      support,
+      storage,
+    ).execute('o1', 'p1', SLUG, { reference: 'OP-9', methodCode: 'CASH' });
     expect(res.payment).toMatchObject({
       reference: 'OP-9',
       methodCode: 'CASH',

@@ -5,8 +5,10 @@ import {
   CONTABILIDAD_AUDIT_ENTITY_TYPE,
 } from '../../domain/constants/contabilidad-audit.defaults';
 import {
+  CONTABILIDAD_DEFAULT_COST_CENTERS,
   CONTABILIDAD_MONTH_LABELS,
-  CONTABILIDAD_PERIOD_STATUS,
+  CONTABILIDAD_PERIOD_STATUS_LABELS,
+  CONTABILIDAD_PERIOD_YEAR_RANGE,
 } from '../../domain/constants/contabilidad-period.defaults';
 import type {
   ContabilidadPeriodRepository,
@@ -14,8 +16,12 @@ import type {
   UpdateContabilidadCostCenterInput,
 } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
+import { PeriodTransactionPort } from '../ports/period-transaction.port';
 import { ContabilidadAuditOperationsService } from './contabilidad-audit-operations.service';
+import { ContabilidadClosingOperationsService } from './contabilidad-closing-operations.service';
 import { ContabilidadContextService } from './contabilidad-context.service';
+
+const COST_CENTER_CODE = /^[A-Z0-9_-]{2,12}$/;
 
 @Injectable()
 export class ContabilidadPeriodOperationsService {
@@ -24,8 +30,24 @@ export class ContabilidadPeriodOperationsService {
     private readonly periods: ContabilidadPeriodRepository,
     private readonly context: ContabilidadContextService,
     private readonly audit: ContabilidadAuditOperationsService,
+    private readonly closing: ContabilidadClosingOperationsService,
+    private readonly transactions: PeriodTransactionPort,
   ) {}
 
+  private validateYear(year: number) {
+    if (
+      !Number.isInteger(year) ||
+      year < CONTABILIDAD_PERIOD_YEAR_RANGE.min ||
+      year > CONTABILIDAD_PERIOD_YEAR_RANGE.max
+    ) {
+      throw new BadRequestException('Año no válido.');
+    }
+  }
+
+  /**
+   * Lista los periodos del año sin crear nada (los años se crean con
+   * `POST contabilidad-periods/year` o la configuración inicial).
+   */
   async listPeriods(
     applicationSlug: string | undefined,
     year?: number,
@@ -38,10 +60,9 @@ export class ContabilidadPeriodOperationsService {
       legalEntityId,
     );
     const targetYear = year ?? new Date().getFullYear();
-    if (targetYear < 2000 || targetYear > 2100) {
-      throw new BadRequestException('Año no válido.');
-    }
-    const rows = await this.periods.ensureYearPeriods(
+    this.validateYear(targetYear);
+
+    const rows = await this.periods.listPeriods(
       applicationId,
       entityId,
       targetYear,
@@ -51,72 +72,112 @@ export class ContabilidadPeriodOperationsService {
       legalEntityId: entityId,
       periods: rows,
       monthLabels: CONTABILIDAD_MONTH_LABELS,
+      statusLabels: CONTABILIDAD_PERIOD_STATUS_LABELS,
     };
   }
 
+  /** Crea (explícitamente) los 12 periodos de un año que falten. */
+  async createYearPeriods(
+    applicationSlug: string | undefined,
+    year: number,
+    legalEntityId?: string,
+    userId?: string | null,
+  ) {
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    const entityId = await this.context.resolveLegalEntityId(
+      applicationId,
+      legalEntityId,
+    );
+    this.validateYear(year);
+    const rows = await this.createYearPeriodsAudited(
+      applicationId,
+      entityId,
+      year,
+      userId ?? null,
+    );
+    return {
+      year,
+      legalEntityId: entityId,
+      periods: rows,
+      monthLabels: CONTABILIDAD_MONTH_LABELS,
+      statusLabels: CONTABILIDAD_PERIOD_STATUS_LABELS,
+    };
+  }
+
+  private createYearPeriodsAudited(
+    applicationId: string,
+    legalEntityId: string,
+    year: number,
+    userId: string | null,
+  ) {
+    return this.transactions.run(async () => {
+      const before = await this.periods.listPeriods(
+        applicationId,
+        legalEntityId,
+        year,
+      );
+      const rows = await this.periods.ensureYearPeriods(
+        applicationId,
+        legalEntityId,
+        year,
+      );
+      const created = rows.length - before.length;
+      if (created > 0) {
+        await this.audit.log({
+          applicationId,
+          legalEntityId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.PERIOD,
+          entityId: null,
+          action: CONTABILIDAD_AUDIT_ACTION.PERIODS_CREATE_YEAR,
+          userId,
+          summary: `Periodos ${year} creados (${created})`,
+          payload: { year, created },
+        });
+      }
+      return rows;
+    });
+  }
+
+  /**
+   * Cambio de estado heredado: delega en el cierre y la reapertura dedicados
+   * para aplicar el checklist, el orden y el motivo obligatorio.
+   */
   async setPeriodStatus(
     applicationSlug: string | undefined,
     id: string,
     status: string,
     userId?: string | null,
+    reason?: string,
   ) {
-    const applicationId =
-      await this.context.resolveApplicationId(applicationSlug);
-    if (
-      status !== CONTABILIDAD_PERIOD_STATUS.OPEN &&
-      status !== CONTABILIDAD_PERIOD_STATUS.CLOSED
-    ) {
-      throw new BadRequestException('Estado debe ser OPEN o CLOSED.');
-    }
-    const existing = await this.periods.findPeriodById(applicationId, id);
-    if (!existing) throw new EntityNotFoundException('ContabilidadPeriod', id);
-
-    const updated = await this.periods.setPeriodStatus(
-      applicationId,
-      id,
-      status,
-    );
-
-    await this.audit.log({
-      applicationId,
-      legalEntityId: existing.legalEntityId,
-      entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.PERIOD,
-      entityId: id,
-      action:
-        status === CONTABILIDAD_PERIOD_STATUS.CLOSED
-          ? CONTABILIDAD_AUDIT_ACTION.PERIOD_CLOSE
-          : CONTABILIDAD_AUDIT_ACTION.PERIOD_OPEN,
+    return this.closing.setStatus(applicationSlug, id, status, {
+      reason,
       userId: userId ?? null,
-      summary: `${updated.label} → ${status}`,
-      payload: { year: updated.year, month: updated.month, status },
     });
-
-    return updated;
   }
 
   async listCostCenters(applicationSlug: string | undefined, search?: string) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
-    await this.periods.ensureDefaultCostCenters(applicationId);
     return this.periods.listCostCenters(applicationId, search);
   }
 
   async createCostCenter(
     applicationSlug: string | undefined,
     body: CreateContabilidadCostCenterInput,
+    userId?: string | null,
   ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
-    await this.periods.ensureDefaultCostCenters(applicationId);
 
     if (!body.code?.trim() || !body.name?.trim()) {
       throw new BadRequestException('Código y nombre son obligatorios.');
     }
 
     const code = body.code.trim().toUpperCase();
-    if (!/^[A-Z0-9_-]{2,12}$/.test(code)) {
+    if (!COST_CENTER_CODE.test(code)) {
       throw new BadRequestException(
-        'Código: 2-12 caracteres alfanuméricos, guión o guión bajo.',
+        'Código: 2-12 caracteres alfanuméricos, guion o guion bajo.',
       );
     }
 
@@ -139,10 +200,48 @@ export class ContabilidadPeriodOperationsService {
         );
     }
 
-    return this.periods.createCostCenter(applicationId, {
-      code,
-      name: body.name.trim(),
-      parentId: body.parentId ?? null,
+    return this.transactions.run(async () => {
+      const created = await this.periods.createCostCenter(applicationId, {
+        code,
+        name: body.name.trim(),
+        parentId: body.parentId ?? null,
+      });
+      await this.audit.log({
+        applicationId,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.COST_CENTER,
+        entityId: created.id,
+        action: CONTABILIDAD_AUDIT_ACTION.COST_CENTER_CREATE,
+        userId: userId ?? null,
+        summary: `Centro de costo ${created.code} — ${created.name}`,
+        payload: { code: created.code, name: created.name },
+      });
+      return created;
+    });
+  }
+
+  /** Crea los centros de costo por defecto si la aplicación no tiene ninguno. */
+  async createDefaultCostCenters(
+    applicationSlug: string | undefined,
+    userId?: string | null,
+  ) {
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    return this.transactions.run(async () => {
+      const existing = await this.periods.listCostCenters(applicationId);
+      if (existing.length) return existing;
+      await this.periods.ensureDefaultCostCenters(applicationId);
+      await this.audit.log({
+        applicationId,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.COST_CENTER,
+        entityId: null,
+        action: CONTABILIDAD_AUDIT_ACTION.COST_CENTER_CREATE,
+        userId: userId ?? null,
+        summary: 'Centros de costo por defecto creados',
+        payload: {
+          codes: CONTABILIDAD_DEFAULT_COST_CENTERS.map((c) => c.code),
+        },
+      });
+      return this.periods.listCostCenters(applicationId);
     });
   }
 
@@ -150,6 +249,7 @@ export class ContabilidadPeriodOperationsService {
     applicationSlug: string | undefined,
     id: string,
     body: UpdateContabilidadCostCenterInput,
+    userId?: string | null,
   ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
@@ -159,9 +259,9 @@ export class ContabilidadPeriodOperationsService {
 
     if (body.code !== undefined) {
       const code = body.code.trim().toUpperCase();
-      if (!/^[A-Z0-9_-]{2,12}$/.test(code)) {
+      if (!COST_CENTER_CODE.test(code)) {
         throw new BadRequestException(
-          'Código: 2-12 caracteres alfanuméricos, guión o guión bajo.',
+          'Código: 2-12 caracteres alfanuméricos, guion o guion bajo.',
         );
       }
       const duplicate = await this.periods.findCostCenterByCode(
@@ -194,13 +294,29 @@ export class ContabilidadPeriodOperationsService {
         );
     }
 
-    return this.periods.updateCostCenter(applicationId, id, {
-      ...body,
-      name: body.name?.trim(),
+    return this.transactions.run(async () => {
+      const updated = await this.periods.updateCostCenter(applicationId, id, {
+        ...body,
+        name: body.name?.trim(),
+      });
+      await this.audit.log({
+        applicationId,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.COST_CENTER,
+        entityId: id,
+        action: CONTABILIDAD_AUDIT_ACTION.COST_CENTER_UPDATE,
+        userId: userId ?? null,
+        summary: `Centro de costo ${updated.code} actualizado`,
+        payload: { before: { ...existing }, after: { ...updated } },
+      });
+      return updated;
     });
   }
 
-  async deactivateCostCenter(applicationSlug: string | undefined, id: string) {
+  async deactivateCostCenter(
+    applicationSlug: string | undefined,
+    id: string,
+    userId?: string | null,
+  ) {
     const applicationId =
       await this.context.resolveApplicationId(applicationSlug);
     const existing = await this.periods.findCostCenterById(applicationId, id);
@@ -211,6 +327,21 @@ export class ContabilidadPeriodOperationsService {
       throw new BadRequestException('Desactive primero los centros hijos.');
     }
 
-    return this.periods.deactivateCostCenter(applicationId, id);
+    return this.transactions.run(async () => {
+      const deactivated = await this.periods.deactivateCostCenter(
+        applicationId,
+        id,
+      );
+      await this.audit.log({
+        applicationId,
+        entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.COST_CENTER,
+        entityId: id,
+        action: CONTABILIDAD_AUDIT_ACTION.COST_CENTER_DEACTIVATE,
+        userId: userId ?? null,
+        summary: `Centro de costo ${deactivated.code} desactivado`,
+        payload: { code: deactivated.code },
+      });
+      return deactivated;
+    });
   }
 }

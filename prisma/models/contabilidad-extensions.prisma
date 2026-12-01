@@ -107,9 +107,26 @@ model ContabilidadElectronicDocumentLog {
   xmlContent           String?   @map("xml_content") @db.Text
   cdrReference         String?   @map("cdr_reference")
   cdrContent           String?   @map("cdr_content") @db.Text
+  /// true cuando la respuesta proviene del proveedor simulado (sin validez tributaria).
+  isSimulated          Boolean   @default(false) @map("is_simulated")
+  /// Ticket asíncrono SUNAT/OSE (resumen diario y comunicación de baja).
+  ticket               String?
+  /// Fecha límite de envío según el tipo de comprobante.
+  sendDeadline         DateTime? @map("send_deadline") @db.Date
   notes                String?
   sentAt               DateTime? @map("sent_at")
   acceptedAt           DateTime? @map("accepted_at")
+  /// Proveedor que procesó el envío (MOCK, NUBEFACT…).
+  providerCode         String?   @map("provider_code")
+  /// Enlaces que entrega el OSE/PSE (representación impresa, XML firmado y CDR).
+  pdfUrl               String?   @map("pdf_url")
+  xmlUrl               String?   @map("xml_url")
+  cdrUrl               String?   @map("cdr_url")
+  /// Cadena para el código QR y hash (DigestValue) del XML firmado.
+  qrContent            String?   @map("qr_content") @db.Text
+  hashCode             String?   @map("hash_code")
+  /// Última consulta de estado al proveedor.
+  lastCheckedAt        DateTime? @map("last_checked_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -168,6 +185,8 @@ model ContabilidadPleExportLog {
   errorCount    Int      @default(0) @map("error_count")
   warningCount  Int      @default(0) @map("warning_count")
   issuesJson    String   @map("issues_json") @db.Text
+  /// PLE (libros electrónicos) o SIRE (RVIE/RCE).
+  exportKind    String   @default("PLE") @map("export_kind")
   status        String   @default("SUCCESS")
 
   createdAt DateTime @default(now()) @map("created_at")

@@ -16,11 +16,10 @@ import {
 import { CONTABILIDAD_TREASURY_SOURCE_TYPE } from '../../domain/constants/contabilidad-treasury.defaults';
 import type { ContabilidadAccountRepository } from '../../domain/repositories/contabilidad-account.repository';
 import { CONTABILIDAD_ACCOUNT_REPOSITORY } from '../../domain/repositories/contabilidad-account.repository';
-import type { ContabilidadConfigRepository } from '../../domain/repositories/contabilidad-config.repository';
-import { CONTABILIDAD_CONFIG_REPOSITORY } from '../../domain/repositories/contabilidad-config.repository';
 import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
 import type {
+  CancelSalesDocumentInput,
   ContabilidadSalesRepository,
   CreateCustomerInput,
   CreateSalesCollectionInput,
@@ -37,7 +36,23 @@ import type {
 import { CONTABILIDAD_SALES_REPOSITORY } from '../../domain/repositories/contabilidad-sales.repository';
 import type { ContabilidadTreasuryRepository } from '../../domain/repositories/contabilidad-treasury.repository';
 import { CONTABILIDAD_TREASURY_REPOSITORY } from '../../domain/repositories/contabilidad-treasury.repository';
+import {
+  CONTABILIDAD_DOCUMENT_TYPE,
+  CONTABILIDAD_IDENTITY_DOC_TYPE_LABELS,
+  CONTABILIDAD_SALES_INVOICE_DOCUMENT_TYPES,
+} from '../../domain/constants/contabilidad-documents.defaults';
+import {
+  documentNumberViolation,
+  normalizeDocumentType,
+  seriesFormatViolation,
+} from '../../domain/utils/contabilidad-document-series.util';
+import {
+  identityDocumentViolation,
+  inferIdentityDocType,
+} from '../../domain/utils/contabilidad-identity-document.util';
 import { parsePenAmount } from '../../domain/utils/contabilidad-journal-amounts';
+import type { DocumentTaxRate } from '../../domain/utils/contabilidad-settlement.util';
+import { ContabilidadTaxParamsService } from './contabilidad-tax-params.service';
 
 const CONTABILIDAD_SLUG = 'contabilidad';
 
@@ -46,13 +61,6 @@ function assertContabilidadSlug(slug: string | undefined | null) {
     throw new BadRequestException(
       'Esta operación solo aplica a Contabilidad (applicationSlug=contabilidad).',
     );
-  }
-}
-
-function assertRuc(ruc: string) {
-  const clean = ruc.trim();
-  if (!/^\d{11}$/.test(clean)) {
-    throw new BadRequestException('RUC/DNI debe tener 11 dígitos.');
   }
 }
 
@@ -67,12 +75,11 @@ export class ContabilidadSalesOperationsService {
     private readonly periods: ContabilidadPeriodRepository,
     @Inject(CONTABILIDAD_ACCOUNT_REPOSITORY)
     private readonly accounts: ContabilidadAccountRepository,
-    @Inject(CONTABILIDAD_CONFIG_REPOSITORY)
-    private readonly config: ContabilidadConfigRepository,
     @Inject(CONTABILIDAD_TREASURY_REPOSITORY)
     private readonly treasury: ContabilidadTreasuryRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
+    private readonly taxParams: ContabilidadTaxParamsService,
   ) {}
 
   private async resolveApplicationId(
@@ -110,9 +117,37 @@ export class ContabilidadSalesOperationsService {
     }
   }
 
-  private async getIgvPercent(applicationId: string): Promise<number> {
-    const settings = await this.config.getSettings(applicationId);
-    return Number(settings.igvPercent) || 18;
+  /** Tasa IGV + IPM vigente a la fecha del comprobante (Ley 32387 / configuración). */
+  private async taxRateAt(
+    applicationId: string,
+    date: string,
+  ): Promise<DocumentTaxRate> {
+    const params = await this.taxParams.taxParamsAt(applicationId, date);
+    return {
+      igvPercent: params.igv.igvPercent,
+      ipmPercent: params.igv.ipmPercent,
+    };
+  }
+
+  private assertSeriesAndNumber(
+    documentType: string,
+    series: string | null | undefined,
+    number: string | null | undefined,
+    referencedDocumentType?: string | null,
+  ) {
+    if (series?.trim()) {
+      const seriesError = seriesFormatViolation({
+        context: 'SALES',
+        documentType,
+        series: series.trim().toUpperCase(),
+        referencedDocumentType,
+      });
+      if (seriesError) throw new BadRequestException(seriesError);
+    }
+    if (number?.trim()) {
+      const numberError = documentNumberViolation(documentType, number);
+      if (numberError) throw new BadRequestException(numberError);
+    }
   }
 
   async listCustomers(
@@ -129,13 +164,24 @@ export class ContabilidadSalesOperationsService {
     body: CreateCustomerInput,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    assertRuc(body.ruc);
+    const documentNumber = (body.documentNumber ?? body.ruc ?? '')
+      .trim()
+      .toUpperCase();
+    const identityDocType =
+      body.identityDocType?.trim() || inferIdentityDocType(documentNumber);
+    const documentError = identityDocumentViolation(
+      identityDocType,
+      documentNumber,
+    );
+    if (documentError) throw new BadRequestException(documentError);
     if (!body.businessName?.trim())
-      throw new BadRequestException('Razón social obligatoria.');
+      throw new BadRequestException('Razón social o nombre obligatorio.');
     try {
       return await this.sales.createCustomer(applicationId, {
         ...body,
-        ruc: body.ruc.trim(),
+        identityDocType,
+        documentNumber,
+        ruc: documentNumber,
         businessName: body.businessName.trim(),
       });
     } catch (error) {
@@ -170,6 +216,7 @@ export class ContabilidadSalesOperationsService {
       statusLabels: CONTABILIDAD_SALES_STATUS_LABELS,
       taxAffectationLabels: CONTABILIDAD_SALES_TAX_AFFECTATION_LABELS,
       documentTypeLabels: CONTABILIDAD_SALES_DOCUMENT_TYPE_LABELS,
+      identityDocTypeLabels: CONTABILIDAD_IDENTITY_DOC_TYPE_LABELS,
     };
   }
 
@@ -191,9 +238,26 @@ export class ContabilidadSalesOperationsService {
     const period = await this.assertOpenPeriod(applicationId, body.periodId);
     this.assertEntryDateInPeriod(body.issueDate, period.year, period.month);
 
-    if (!body.series?.trim() || !body.number?.trim()) {
-      throw new BadRequestException('Serie y número son obligatorios.');
+    const documentType = normalizeDocumentType(body.documentType);
+    if (
+      !(
+        CONTABILIDAD_SALES_INVOICE_DOCUMENT_TYPES as readonly string[]
+      ).includes(documentType)
+    ) {
+      throw new BadRequestException(
+        'Tipo de comprobante no válido. Use factura (01), boleta (03), ticket (12) u otro (00); las notas tienen su propio registro.',
+      );
     }
+    if (!body.customerId && documentType !== CONTABILIDAD_DOCUMENT_TYPE.BOLETA)
+      throw new BadRequestException('Seleccione el cliente.');
+    if (body.number?.trim() && !body.series?.trim())
+      throw new BadRequestException('Indique la serie del número.');
+    this.assertSeriesAndNumber(documentType, body.series, body.number);
+    if (body.dueDate && body.dueDate < body.issueDate)
+      throw new BadRequestException(
+        'La fecha de vencimiento no puede ser anterior a la de emisión.',
+      );
+
     const base = parsePenAmount(body.taxableBase);
     if (Number.isNaN(base) || base <= 0) {
       throw new BadRequestException('Base imponible debe ser mayor a cero.');
@@ -207,13 +271,13 @@ export class ContabilidadSalesOperationsService {
       throw new BadRequestException('Cuenta de ingreso no válida.');
     }
 
-    const igvPercent = await this.getIgvPercent(applicationId);
+    const taxRate = await this.taxRateAt(applicationId, body.issueDate);
 
     try {
       return await this.sales.createInvoiceWithJournal(
         applicationId,
-        body,
-        igvPercent,
+        { ...body, documentType },
+        taxRate,
         userId,
       );
     } catch (error) {
@@ -221,10 +285,15 @@ export class ContabilidadSalesOperationsService {
     }
   }
 
-  async cancelInvoice(applicationSlug: string | undefined, id: string) {
+  async cancelInvoice(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelSalesDocumentInput = {},
+    userId?: string | null,
+  ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     try {
-      return await this.sales.cancelInvoice(applicationId, id);
+      return await this.sales.cancelInvoice(applicationId, id, body, userId);
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
@@ -242,33 +311,80 @@ export class ContabilidadSalesOperationsService {
     return { creditNotes };
   }
 
+  /** Validaciones comunes de NC/ND y tasa del comprobante modificado. */
+  private async prepareNote(
+    applicationId: string,
+    noteType: string,
+    body: CreateSalesCreditNoteInput,
+  ): Promise<DocumentTaxRate> {
+    await this.accounts.ensurePcgeSeed(applicationId);
+    const period = await this.assertOpenPeriod(applicationId, body.periodId);
+    this.assertEntryDateInPeriod(body.issueDate, period.year, period.month);
+    if (!body.invoiceId?.trim())
+      throw new BadRequestException(
+        'Indique el comprobante que modifica (una nota modifica un solo comprobante).',
+      );
+    const invoice = await this.sales.findInvoiceById(
+      applicationId,
+      body.invoiceId,
+    );
+    if (!invoice)
+      throw new EntityNotFoundException(
+        'ContabilidadSalesInvoice',
+        body.invoiceId,
+      );
+    if (body.issueDate < invoice.issueDate)
+      throw new BadRequestException(
+        'La nota no puede tener fecha anterior al comprobante que modifica.',
+      );
+    if (body.number?.trim() && !body.series?.trim())
+      throw new BadRequestException('Indique la serie del número.');
+    this.assertSeriesAndNumber(
+      noteType,
+      body.series,
+      body.number,
+      invoice.documentType,
+    );
+    const base = parsePenAmount(body.taxableBase);
+    if (Number.isNaN(base) || base <= 0) {
+      throw new BadRequestException('Base imponible debe ser mayor a cero.');
+    }
+    // La nota sigue la tasa del comprobante que modifica.
+    return this.taxRateAt(applicationId, invoice.issueDate);
+  }
+
   async createCreditNote(
     applicationSlug: string | undefined,
     body: CreateSalesCreditNoteInput,
     userId?: string | null,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    await this.accounts.ensurePcgeSeed(applicationId);
-    const period = await this.assertOpenPeriod(applicationId, body.periodId);
-    this.assertEntryDateInPeriod(body.issueDate, period.year, period.month);
-
-    if (!body.series?.trim() || !body.number?.trim()) {
-      throw new BadRequestException('Serie y número son obligatorios.');
-    }
-    const base = parsePenAmount(body.taxableBase);
-    if (Number.isNaN(base) || base <= 0) {
-      throw new BadRequestException('Base imponible debe ser mayor a cero.');
-    }
-
-    const igvPercent = await this.getIgvPercent(applicationId);
-
+    const taxRate = await this.prepareNote(
+      applicationId,
+      CONTABILIDAD_DOCUMENT_TYPE.NOTA_CREDITO,
+      body,
+    );
     try {
       return await this.sales.createCreditNoteWithJournal(
         applicationId,
         body,
-        igvPercent,
+        taxRate,
         userId,
       );
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  async cancelCreditNote(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelSalesDocumentInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.sales.cancelCreditNote(applicationId, id, body, userId);
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
@@ -289,27 +405,32 @@ export class ContabilidadSalesOperationsService {
     userId?: string | null,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    await this.accounts.ensurePcgeSeed(applicationId);
-    const period = await this.assertOpenPeriod(applicationId, body.periodId);
-    this.assertEntryDateInPeriod(body.issueDate, period.year, period.month);
-
-    if (!body.series?.trim() || !body.number?.trim()) {
-      throw new BadRequestException('Serie y número son obligatorios.');
-    }
-    const base = parsePenAmount(body.taxableBase);
-    if (Number.isNaN(base) || base <= 0) {
-      throw new BadRequestException('Base imponible debe ser mayor a cero.');
-    }
-
-    const igvPercent = await this.getIgvPercent(applicationId);
-
+    const taxRate = await this.prepareNote(
+      applicationId,
+      CONTABILIDAD_DOCUMENT_TYPE.NOTA_DEBITO,
+      body,
+    );
     try {
       return await this.sales.createDebitNoteWithJournal(
         applicationId,
         body,
-        igvPercent,
+        taxRate,
         userId,
       );
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  async cancelDebitNote(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelSalesDocumentInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.sales.cancelDebitNote(applicationId, id, body, userId);
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
@@ -368,7 +489,7 @@ export class ContabilidadSalesOperationsService {
     );
     if (!receivable?.isActive || !receivable.isMovement) {
       throw new BadRequestException(
-        'Cuenta 1041 no disponible en el plan de cuentas.',
+        `Cuenta ${CONTABILIDAD_RECEIVABLE_ACCOUNT_CODE} no disponible en el plan de cuentas.`,
       );
     }
 
@@ -379,6 +500,20 @@ export class ContabilidadSalesOperationsService {
         receivable.id,
         userId,
       );
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  async cancelCollection(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelSalesDocumentInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.sales.cancelCollection(applicationId, id, body, userId);
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }

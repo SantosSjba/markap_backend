@@ -20,8 +20,9 @@ export function isValidPeruvianRuc(ruc: string): boolean {
     sum += Number(normalized[i]) * RUC_WEIGHTS[i];
   }
 
-  const remainder = sum % 11;
-  const checkDigit = remainder === 0 ? 0 : remainder === 1 ? 1 : 11 - remainder;
+  // Regla SUNAT: dígito = 11 − (suma mod 11); si da 10 → 0, si da 11 → 1.
+  const raw = 11 - (sum % 11);
+  const checkDigit = raw === 10 ? 0 : raw === 11 ? 1 : raw;
   return checkDigit === Number(normalized[10]);
 }
 

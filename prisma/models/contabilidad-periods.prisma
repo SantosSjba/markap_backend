@@ -1,12 +1,17 @@
 /// Periodos contables y centros de costo.
 
 model ContabilidadPeriod {
-  id            String @id @default(uuid())
-  applicationId String @map("application_id")
-  legalEntityId String @map("legal_entity_id")
+  id            String    @id @default(uuid())
+  applicationId String    @map("application_id")
+  legalEntityId String    @map("legal_entity_id")
   year          Int
   month         Int
-  status        String @default("OPEN")
+  status        String    @default("OPEN")
+  closedAt      DateTime? @map("closed_at")
+  closedBy      String?   @map("closed_by")
+  reopenedAt    DateTime? @map("reopened_at")
+  reopenedBy    String?   @map("reopened_by")
+  reopenReason  String?   @map("reopen_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

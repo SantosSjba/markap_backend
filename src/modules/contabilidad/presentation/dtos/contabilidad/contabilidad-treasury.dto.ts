@@ -9,6 +9,7 @@ import {
 } from '../../../../../shared/presentation/validation/input-schemas';
 
 import type {
+  CloseReconciliationInput,
   CreateBankAccountInput,
   CreateCashBoxInput,
   CreateTreasuryMovementInput,
@@ -17,6 +18,18 @@ import type {
   UpdateCashBoxInput,
   UpsertReconciliationInput,
 } from '../../../domain/repositories/contabilidad-treasury.repository';
+
+export class CloseReconciliationDto implements CloseReconciliationInput {
+  static readonly isZodDto = true;
+  static readonly schema: z.ZodType = z.strictObject({
+    justification: optionalValue(
+      z.string({ error: 'El campo «justificación» debe ser un texto.' }),
+    ),
+  });
+
+  /** Obligatoria si la diferencia no es 0 (mínimo 10 caracteres). */
+  justification?: string | null;
+}
 
 export class UpsertReconciliationDto implements UpsertReconciliationInput {
   static readonly isZodDto = true;
@@ -94,6 +107,9 @@ export class CreateTreasuryTransferDto implements CreateTreasuryTransferInput {
     amount: amountInput.refine(isProvided, {
       error: 'El campo «importe» es obligatorio.',
     }),
+    toAmount: optionalValue(amountInput),
+    fromExchangeRate: optionalValue(amountInput),
+    toExchangeRate: optionalValue(amountInput),
     movementDate: dateOnlyInput.refine(isProvided, {
       error: 'El campo «fecha del movimiento» es obligatorio.',
     }),
@@ -108,6 +124,13 @@ export class CreateTreasuryTransferDto implements CreateTreasuryTransferInput {
   });
 
   periodId!: string;
+
+  /** Importe que llega al destino, en su moneda (obligatorio si las monedas difieren). */
+  toAmount?: number | string | null;
+
+  fromExchangeRate?: number | string | null;
+
+  toExchangeRate?: number | string | null;
 
   fromType!: 'CASH' | 'BANK';
 

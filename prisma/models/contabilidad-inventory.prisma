@@ -1,48 +1,73 @@
-/// Inventario permanente contable (cuentas 20/21).
+/// Inventario permanente contable (cuentas 20–28), por entidad legal (RUC).
 
 model ContabilidadInventoryItem {
   id             String  @id @default(uuid())
   applicationId  String  @map("application_id")
+  legalEntityId  String  @map("legal_entity_id")
   code           String
   description    String
   accountId      String  @map("account_id")
   unit           String  @default("UN")
+  /// Tipo de existencia SUNAT (tabla 5): 01 mercaderías, 02 productos terminados…
+  stockType      String  @default("01") @map("stock_type")
+  /// PROMEDIO o PEPS; no se puede cambiar una vez que hay movimientos.
   costMethod     String  @default("PROMEDIO") @map("cost_method")
+  /// Cachés del kárdex (se recalculan reproduciendo los movimientos vigentes).
   quantityOnHand Decimal @default(0) @map("quantity_on_hand") @db.Decimal(14, 4)
   avgUnitCost    Decimal @default(0) @map("avg_unit_cost") @db.Decimal(14, 4)
+  stockValue     Decimal @default(0) @map("stock_value") @db.Decimal(14, 2)
+  /// Stock mínimo (alerta «bajo mínimo»); null = sin control.
+  minStock       Decimal? @map("min_stock") @db.Decimal(14, 4)
   isActive       Boolean @default(true) @map("is_active")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   application Application                     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  legalEntity ContabilidadLegalEntity         @relation(fields: [legalEntityId], references: [id], onDelete: Restrict)
   account     ContabilidadAccount             @relation(fields: [accountId], references: [id], onDelete: Restrict)
   movements   ContabilidadInventoryMovement[]
 
   createdBy String? @map("created_by")
   updatedBy String? @map("updated_by")
 
-  @@unique([applicationId, code])
+  @@unique([legalEntityId, code])
   @@index([applicationId])
+  @@index([legalEntityId])
   @@index([accountId])
   @@map("contabilidad_inventory_items")
 }
 
 model ContabilidadInventoryMovement {
-  id             String   @id @default(uuid())
-  applicationId  String   @map("application_id")
-  itemId         String   @map("item_id")
-  periodId       String   @map("period_id")
-  movementType   String   @map("movement_type")
-  movementDate   DateTime @map("movement_date") @db.Date
-  quantity       Decimal  @db.Decimal(14, 4)
-  unitCost       Decimal  @map("unit_cost") @db.Decimal(14, 4)
-  totalAmount    Decimal  @map("total_amount") @db.Decimal(14, 2)
-  offsetType     String?  @map("offset_type")
-  remainingQty   Decimal? @map("remaining_qty") @db.Decimal(14, 4)
-  notes          String?
-  journalEntryId String?  @map("journal_entry_id")
-  createdBy      String?  @map("created_by")
+  id                     String    @id @default(uuid())
+  applicationId          String    @map("application_id")
+  itemId                 String    @map("item_id")
+  periodId               String    @map("period_id")
+  movementType           String    @map("movement_type")
+  /// Motivo: COMPRA, VENTA, CONSUMO, MERMA, DEVOLUCION_CLIENTE, DEVOLUCION_PROVEEDOR, PRODUCCION, SALDO_INICIAL, AJUSTE.
+  reason                 String?
+  /// Tipo de operación SUNAT (tabla 12).
+  operationType          String?   @map("operation_type")
+  /// Comprobante que sustenta el movimiento (tabla 10, serie y número).
+  documentType           String?   @map("document_type")
+  documentSeries         String?   @map("document_series")
+  documentNumber         String?   @map("document_number")
+  movementDate           DateTime  @map("movement_date") @db.Date
+  quantity               Decimal   @db.Decimal(14, 4)
+  unitCost               Decimal   @map("unit_cost") @db.Decimal(14, 4)
+  totalAmount            Decimal   @map("total_amount") @db.Decimal(14, 2)
+  offsetType             String?   @map("offset_type")
+  /// PEPS: cantidad restante de la capa de entrada.
+  remainingQty           Decimal?  @map("remaining_qty") @db.Decimal(14, 4)
+  notes                  String?
+  journalEntryId         String?   @map("journal_entry_id")
+  /// ACTIVE o ANNULLED.
+  status                 String    @default("ACTIVE")
+  annulledAt             DateTime? @map("annulled_at")
+  annulledBy             String?   @map("annulled_by")
+  annulReason            String?   @map("annul_reason")
+  reversalJournalEntryId String?   @map("reversal_journal_entry_id")
+  createdBy              String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -56,6 +81,7 @@ model ContabilidadInventoryMovement {
 
   @@index([applicationId])
   @@index([itemId])
+  @@index([itemId, status, movementDate])
   @@index([periodId])
   @@index([movementDate])
   @@map("contabilidad_inventory_movements")

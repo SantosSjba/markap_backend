@@ -1,37 +1,39 @@
-import { CONTABILIDAD_ACCOUNT_TYPES } from './contabilidad-pcge.defaults';
+import {
+  CONTABILIDAD_ACCOUNT_TYPE_LABELS as PCGE_ACCOUNT_TYPE_LABELS,
+  CONTABILIDAD_ACCOUNT_TYPES,
+} from './contabilidad-pcge.defaults';
 
 export const CONTABILIDAD_FINANCIAL_APP_SLUG = 'contabilidad';
 
-export type ClosingCheckStatus = 'ok' | 'warning' | 'error';
-
-export const CLOSING_CHECK_IDS = {
-  PERIOD_OPEN: 'period_open',
-  NO_DRAFT_ENTRIES: 'no_draft_entries',
-  NO_UNBALANCED: 'no_unbalanced',
-  TRIAL_BALANCE: 'trial_balance',
-  BANK_RECONCILIATION: 'bank_reconciliation',
-} as const;
-
+/**
+ * Saldo de una cuenta según su naturaleza:
+ * - deudora (activo, gasto, analítica 9x, orden): debe − haber;
+ * - acreedora (pasivo, patrimonio, ingreso, 79, saldos intermediarios 80–89): haber − debe.
+ *
+ * La cuenta 79 es analítica pero de naturaleza acreedora (contrapartida del
+ * destino), por eso se distingue por código.
+ */
 export function accountBalanceFromTotals(
   accountType: string,
   totalDebit: number,
   totalCredit: number,
+  accountCode?: string | null,
 ): number {
   const d = totalDebit;
   const c = totalCredit;
-  if (
-    accountType === CONTABILIDAD_ACCOUNT_TYPES.ASSET ||
-    accountType === CONTABILIDAD_ACCOUNT_TYPES.EXPENSE
-  ) {
-    return d - c;
+  switch (accountType) {
+    case CONTABILIDAD_ACCOUNT_TYPES.ASSET:
+    case CONTABILIDAD_ACCOUNT_TYPES.EXPENSE:
+    case CONTABILIDAD_ACCOUNT_TYPES.MEMO:
+      return d - c;
+    case CONTABILIDAD_ACCOUNT_TYPES.ANALYTICAL:
+      return accountCode?.startsWith('79') ? c - d : d - c;
+    default:
+      // LIABILITY, EQUITY, INCOME, RESULT
+      return c - d;
   }
-  return c - d;
 }
 
-export const CONTABILIDAD_ACCOUNT_TYPE_LABELS: Record<string, string> = {
-  ASSET: 'Activo',
-  LIABILITY: 'Pasivo',
-  EQUITY: 'Patrimonio',
-  INCOME: 'Ingreso',
-  EXPENSE: 'Gasto',
-};
+/** Etiquetas de tipo de cuenta (única fuente: el catálogo PCGE). */
+export const CONTABILIDAD_ACCOUNT_TYPE_LABELS: Record<string, string> =
+  PCGE_ACCOUNT_TYPE_LABELS;

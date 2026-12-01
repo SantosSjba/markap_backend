@@ -36,6 +36,9 @@ export class UpdateContabilidadAccountDto implements UpdateContabilidadAccountIn
     isMovement: optionalValue(booleanInput),
     sortOrder: optionalValue(numericInput),
     isActive: optionalValue(booleanInput),
+    analyticalDestinationCode: optionalValue(
+      z.string({ error: 'El campo «destino analítico» debe ser un texto.' }),
+    ),
   });
 
   code?: string;
@@ -49,6 +52,8 @@ export class UpdateContabilidadAccountDto implements UpdateContabilidadAccountIn
   sortOrder?: number;
 
   isActive?: boolean;
+
+  analyticalDestinationCode?: string | null;
 }
 
 export class CreateContabilidadAccountDto implements CreateContabilidadAccountInput {
@@ -74,16 +79,17 @@ export class CreateContabilidadAccountDto implements CreateContabilidadAccountIn
         .string({ error: 'El campo «nombre» debe ser un texto.' })
         .refine(isProvided, { error: 'El campo «nombre» es obligatorio.' }),
     ),
-    accountType: z.preprocess(
-      primitiveText,
-      z
-        .string({ error: 'El campo «tipo de cuenta» debe ser un texto.' })
-        .refine(isProvided, {
-          error: 'El campo «tipo de cuenta» es obligatorio.',
-        }),
+    accountType: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «tipo de cuenta» debe ser un texto.' }),
+      ),
     ),
     isMovement: booleanInput,
     sortOrder: optionalValue(numericInput),
+    analyticalDestinationCode: optionalValue(
+      z.string({ error: 'El campo «destino analítico» debe ser un texto.' }),
+    ),
   });
 
   parentId!: string;
@@ -92,9 +98,11 @@ export class CreateContabilidadAccountDto implements CreateContabilidadAccountIn
 
   name!: string;
 
-  accountType!: string;
+  accountType?: string;
 
   isMovement!: boolean;
 
   sortOrder?: number;
+
+  analyticalDestinationCode?: string | null;
 }

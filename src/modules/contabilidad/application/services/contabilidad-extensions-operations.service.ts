@@ -1,7 +1,12 @@
 import { mapOperationError } from '../../../../shared/application/errors/map-operation-error';
 import { PersistenceErrorPort } from '../../../../shared/application/ports/persistence-error.port';
 
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { EntityNotFoundException } from '../../../../shared/domain/exceptions/domain.exception';
 import type { ApplicationRepository } from '../../../identity/domain/repositories/application.repository';
 import { APPLICATION_REPOSITORY } from '../../../identity/domain/repositories/application.repository';
@@ -18,6 +23,12 @@ import type {
 import { CONTABILIDAD_EXTENSIONS_REPOSITORY } from '../../domain/repositories/contabilidad-extensions.repository';
 import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
+import {
+  CONTABILIDAD_AUDIT_ACTION,
+  CONTABILIDAD_AUDIT_ENTITY_TYPE,
+} from '../../domain/constants/contabilidad-audit.defaults';
+import { PeriodTransactionPort } from '../ports/period-transaction.port';
+import { ContabilidadAuditOperationsService } from './contabilidad-audit-operations.service';
 
 const CONTABILIDAD_SLUG = 'contabilidad';
 
@@ -40,6 +51,8 @@ export class ContabilidadExtensionsOperationsService {
     private readonly periods: ContabilidadPeriodRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
+    private readonly audit: ContabilidadAuditOperationsService,
+    private readonly transactions: PeriodTransactionPort,
   ) {}
 
   private async resolveApplicationId(
@@ -67,13 +80,85 @@ export class ContabilidadExtensionsOperationsService {
   async upsertExchangeRate(
     applicationSlug: string | undefined,
     body: UpsertExchangeRateInput,
+    userId?: string | null,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     if (!body.rateDate?.trim() || !body.currencyCode?.trim()) {
       throw new BadRequestException('Fecha y moneda son obligatorias.');
     }
     try {
-      return await this.extensions.upsertExchangeRate(applicationId, body);
+      return await this.transactions.run(async () => {
+        const rate = await this.extensions.upsertExchangeRate(
+          applicationId,
+          body,
+        );
+        await this.audit.log({
+          applicationId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.EXCHANGE_RATE,
+          entityId: rate.id,
+          action: CONTABILIDAD_AUDIT_ACTION.EXCHANGE_RATE_UPSERT,
+          userId: userId ?? null,
+          summary: `Tipo de cambio ${rate.currencyCode} ${rate.rateDate}: compra ${rate.buyRate}, venta ${rate.sellRate}`,
+          payload: { ...rate },
+        });
+        return rate;
+      });
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  /**
+   * Elimina un tipo de cambio (auditado). Los comprobantes y asientos ya
+   * registrados guardan su propio tipo de cambio y no cambian.
+   */
+  async deleteExchangeRate(
+    applicationSlug: string | undefined,
+    id: string,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.transactions.run(async () => {
+        const rate = await this.extensions.deleteExchangeRate(
+          applicationId,
+          id,
+        );
+        if (!rate) throw new NotFoundException('Tipo de cambio no encontrado.');
+        await this.audit.log({
+          applicationId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.EXCHANGE_RATE,
+          entityId: rate.id,
+          action: CONTABILIDAD_AUDIT_ACTION.EXCHANGE_RATE_DELETE,
+          userId: userId ?? null,
+          summary: `Tipo de cambio ${rate.currencyCode} ${rate.rateDate} eliminado (compra ${rate.buyRate}, venta ${rate.sellRate})`,
+          payload: { ...rate },
+        });
+        return { deleted: true, id: rate.id };
+      });
+    } catch (error) {
+      mapOperationError(error, this.persistenceErrors);
+    }
+  }
+
+  /** Tipo de cambio aplicable a una fecha (o el último publicado antes). */
+  async resolveExchangeRate(
+    applicationSlug: string | undefined,
+    currencyCode: string | undefined,
+    date: string | undefined,
+    nature?: string,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    if (!currencyCode?.trim() || !date?.trim()) {
+      throw new BadRequestException('Fecha y moneda son obligatorias.');
+    }
+    try {
+      return await this.extensions.resolveExchangeRate(
+        applicationId,
+        currencyCode.trim(),
+        date.trim(),
+        nature?.trim() || undefined,
+      );
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
@@ -99,6 +184,7 @@ export class ContabilidadExtensionsOperationsService {
   async createJournalTemplate(
     applicationSlug: string | undefined,
     body: CreateJournalTemplateInput,
+    userId?: string | null,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     if (!body.name?.trim())
@@ -108,7 +194,22 @@ export class ContabilidadExtensionsOperationsService {
         'La plantilla debe tener al menos una línea.',
       );
     try {
-      return await this.extensions.createJournalTemplate(applicationId, body);
+      return await this.transactions.run(async () => {
+        const template = await this.extensions.createJournalTemplate(
+          applicationId,
+          body,
+        );
+        await this.audit.log({
+          applicationId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_TEMPLATE,
+          entityId: template.id,
+          action: CONTABILIDAD_AUDIT_ACTION.TEMPLATE_CREATE,
+          userId: userId ?? null,
+          summary: `Plantilla «${template.name}» creada`,
+          payload: { name: template.name, lines: template.lines.length },
+        });
+        return template;
+      });
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
@@ -118,6 +219,7 @@ export class ContabilidadExtensionsOperationsService {
     applicationSlug: string | undefined,
     id: string,
     body: UpdateJournalTemplateInput,
+    userId?: string | null,
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     const existing = await this.extensions.findJournalTemplateById(
@@ -127,17 +229,36 @@ export class ContabilidadExtensionsOperationsService {
     if (!existing)
       throw new EntityNotFoundException('ContabilidadJournalTemplate', id);
     try {
-      return await this.extensions.updateJournalTemplate(
-        applicationId,
-        id,
-        body,
-      );
+      return await this.transactions.run(async () => {
+        const template = await this.extensions.updateJournalTemplate(
+          applicationId,
+          id,
+          body,
+        );
+        await this.audit.log({
+          applicationId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_TEMPLATE,
+          entityId: id,
+          action: CONTABILIDAD_AUDIT_ACTION.TEMPLATE_UPDATE,
+          userId: userId ?? null,
+          summary: `Plantilla «${template.name}» actualizada`,
+          payload: {
+            before: { name: existing.name, lines: existing.lines.length },
+            after: { name: template.name, lines: template.lines.length },
+          },
+        });
+        return template;
+      });
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);
     }
   }
 
-  async deleteJournalTemplate(applicationSlug: string | undefined, id: string) {
+  async deleteJournalTemplate(
+    applicationSlug: string | undefined,
+    id: string,
+    userId?: string | null,
+  ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     const existing = await this.extensions.findJournalTemplateById(
       applicationId,
@@ -146,7 +267,18 @@ export class ContabilidadExtensionsOperationsService {
     if (!existing)
       throw new EntityNotFoundException('ContabilidadJournalTemplate', id);
     try {
-      await this.extensions.deleteJournalTemplate(applicationId, id);
+      await this.transactions.run(async () => {
+        await this.extensions.deleteJournalTemplate(applicationId, id);
+        await this.audit.log({
+          applicationId,
+          entityType: CONTABILIDAD_AUDIT_ENTITY_TYPE.JOURNAL_TEMPLATE,
+          entityId: id,
+          action: CONTABILIDAD_AUDIT_ACTION.TEMPLATE_DELETE,
+          userId: userId ?? null,
+          summary: `Plantilla «${existing.name}» eliminada`,
+          payload: { name: existing.name },
+        });
+      });
       return { deleted: true };
     } catch (error) {
       mapOperationError(error, this.persistenceErrors);

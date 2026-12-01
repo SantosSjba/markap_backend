@@ -23,8 +23,11 @@ import { ContabilidadPurchasesOperationsService } from './application/services/c
 import { ContabilidadReportsOperationsService } from './application/services/contabilidad-reports-operations.service';
 import { ContabilidadSalesOperationsService } from './application/services/contabilidad-sales-operations.service';
 import { ContabilidadSolOperationsService } from './application/services/contabilidad-sol-operations.service';
+import { ContabilidadTaxParamsService } from './application/services/contabilidad-tax-params.service';
 import { ContabilidadTaxesOperationsService } from './application/services/contabilidad-taxes-operations.service';
 import { ContabilidadTreasuryOperationsService } from './application/services/contabilidad-treasury-operations.service';
+import { CONTABILIDAD_CPE_PROVIDERS } from './application/ports/contabilidad-cpe-provider.port';
+import { ContabilidadCpeNubefactProvider } from './infrastructure/cpe/nubefact/contabilidad-cpe-nubefact.provider';
 import { FinancialExportAdapter } from './infrastructure/exports/financial-export.adapter';
 import { PeriodTransactionAdapter } from './infrastructure/persistence/period-transaction.adapter';
 import { ContabilidadAccountsController } from './presentation/controllers/contabilidad-accounts.controller';
@@ -90,7 +93,16 @@ import { ContabilidadTreasuryController } from './presentation/controllers/conta
     ContabilidadCpeOperationsService,
     ContabilidadCpeUblService,
     ContabilidadCpeEmitterService,
+    // Proveedores OSE/PSE reales (el simulador lo registra el emisor). Para
+    // agregar otro: docs/CONTABILIDAD_CPE_PROVEEDORES.md.
+    ContabilidadCpeNubefactProvider,
+    {
+      provide: CONTABILIDAD_CPE_PROVIDERS,
+      useFactory: (nubefact: ContabilidadCpeNubefactProvider) => [nubefact],
+      inject: [ContabilidadCpeNubefactProvider],
+    },
     ContabilidadSolOperationsService,
+    ContabilidadTaxParamsService,
   ],
   exports: [],
 })

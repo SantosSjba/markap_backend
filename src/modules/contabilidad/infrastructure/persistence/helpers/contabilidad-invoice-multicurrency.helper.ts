@@ -1,12 +1,14 @@
-import { parseDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
 import type { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import { parsePenAmount } from '../../../domain/utils/contabilidad-journal-amounts';
 import {
+  CONTABILIDAD_RATE_NATURE,
   convertForeignToPen,
   FUNCTIONAL_CURRENCY,
   normalizeCurrencyCode,
   parseExchangeRate,
+  type ContabilidadRateNature,
 } from '../../../domain/utils/contabilidad-multicurrency.util';
+import { resolveExchangeRate } from './contabilidad-exchange-rate.resolver';
 
 export interface InvoiceMulticurrencyInput {
   currencyCode?: string | null;
@@ -18,81 +20,79 @@ export interface InvoiceMulticurrencyInput {
 
 export interface InvoiceMulticurrencyResult {
   currencyCode: string;
+  /** TC del comprobante (3 decimales) o null si es PEN. */
   exchangeRate: number | null;
-  foreignTaxableBase: number | null;
-  taxableBasePen: number;
+  /** Base en la moneda del comprobante (PEN: igual a la base). */
+  documentTaxableBase: number;
 }
 
-async function lookupExchangeRate(
-  prisma: Pick<PrismaService, 'contabilidadExchangeRate'>,
+type RatePrisma = Pick<PrismaService, 'contabilidadExchangeRate'>;
+
+/**
+ * TC del día para una moneda: el indicado por el usuario o el publicado (SBS)
+ * a la fecha o, si no hubo publicación, el último anterior, según la naturaleza
+ * (compra para ventas/cobros/activos, venta para compras/pagos/pasivos).
+ */
+export async function resolveDayExchangeRate(
+  prisma: RatePrisma,
   applicationId: string,
   currencyCode: string,
-  rateDate: string,
+  date: string,
+  nature: ContabilidadRateNature,
+  override?: number | string | null,
 ): Promise<number> {
-  const row = await prisma.contabilidadExchangeRate.findUnique({
-    where: {
-      applicationId_rateDate_currencyCode: {
-        applicationId,
-        rateDate: parseDateOnly(rateDate),
-        currencyCode,
-      },
-    },
-  });
-  if (!row) {
-    throw new Error(
-      `No hay tipo de cambio registrado para ${currencyCode} en ${rateDate}`,
-    );
-  }
-  return parseExchangeRate(Number(row.sellRate));
+  const manual = parseExchangeRate(override);
+  if (Number.isFinite(manual)) return manual;
+  const resolved = await resolveExchangeRate(
+    prisma,
+    applicationId,
+    currencyCode,
+    date,
+    nature,
+  );
+  return resolved.rate;
 }
 
-export async function resolveInvoiceTaxableBaseInPen(
-  prisma: Pick<PrismaService, 'contabilidadExchangeRate'>,
+/**
+ * Moneda y TC de un comprobante. Ventas usan TC compra (SALE) y compras TC
+ * venta (PURCHASE); sin publicación ese día se usa la última anterior.
+ */
+export async function resolveInvoiceCurrency(
+  prisma: RatePrisma,
   applicationId: string,
   input: InvoiceMulticurrencyInput,
+  nature: ContabilidadRateNature,
 ): Promise<InvoiceMulticurrencyResult> {
   const currencyCode = normalizeCurrencyCode(input.currencyCode);
-
   if (currencyCode === FUNCTIONAL_CURRENCY) {
-    const taxableBasePen = parsePenAmount(input.taxableBase);
-    if (Number.isNaN(taxableBasePen) || taxableBasePen <= 0) {
+    const base = parsePenAmount(input.taxableBase);
+    if (Number.isNaN(base) || base <= 0)
       throw new Error('Base imponible no válida');
-    }
-    return {
-      currencyCode,
-      exchangeRate: null,
-      foreignTaxableBase: null,
-      taxableBasePen,
-    };
+    return { currencyCode, exchangeRate: null, documentTaxableBase: base };
   }
-
-  const foreignTaxableBase = parsePenAmount(
+  const foreignBase = parsePenAmount(
     input.foreignTaxableBase != null && input.foreignTaxableBase !== ''
       ? input.foreignTaxableBase
       : input.taxableBase,
   );
-  if (Number.isNaN(foreignTaxableBase) || foreignTaxableBase <= 0) {
+  if (Number.isNaN(foreignBase) || foreignBase <= 0)
     throw new Error('Base imponible en moneda extranjera no válida');
-  }
-
-  let exchangeRate = parseExchangeRate(input.exchangeRate);
-  if (!Number.isFinite(exchangeRate)) {
-    exchangeRate = await lookupExchangeRate(
-      prisma,
-      applicationId,
-      currencyCode,
-      input.issueDate,
-    );
-  }
-
-  return {
+  const exchangeRate = await resolveDayExchangeRate(
+    prisma,
+    applicationId,
     currencyCode,
-    exchangeRate,
-    foreignTaxableBase,
-    taxableBasePen: convertForeignToPen(foreignTaxableBase, exchangeRate),
-  };
+    input.issueDate,
+    nature,
+    input.exchangeRate,
+  );
+  return { currencyCode, exchangeRate, documentTaxableBase: foreignBase };
 }
 
+/**
+ * Importe de un movimiento de caja/banco: `amount` está en la moneda de la
+ * cuenta (una caja siempre es PEN). En moneda extranjera se convierte con el TC
+ * indicado o el del día (compra si entra dinero, venta si sale).
+ */
 export async function resolveTreasuryPenAmount(
   prisma: Pick<
     PrismaService,
@@ -106,6 +106,7 @@ export async function resolveTreasuryPenAmount(
     foreignAmount?: number | string | null;
     exchangeRate?: number | string | null;
     movementDate: string;
+    nature?: ContabilidadRateNature;
   },
 ): Promise<{
   currencyCode: string;
@@ -150,15 +151,14 @@ export async function resolveTreasuryPenAmount(
     throw new Error('Importe en moneda extranjera no válido');
   }
 
-  let exchangeRate = parseExchangeRate(input.exchangeRate);
-  if (!Number.isFinite(exchangeRate)) {
-    exchangeRate = await lookupExchangeRate(
-      prisma,
-      applicationId,
-      currencyCode,
-      input.movementDate,
-    );
-  }
+  const exchangeRate = await resolveDayExchangeRate(
+    prisma,
+    applicationId,
+    currencyCode,
+    input.movementDate,
+    input.nature ?? CONTABILIDAD_RATE_NATURE.ASSET,
+    input.exchangeRate,
+  );
 
   return {
     currencyCode,

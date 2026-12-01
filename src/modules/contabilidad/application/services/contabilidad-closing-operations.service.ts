@@ -1,121 +1,165 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
-import { EntityNotFoundException } from '../../../../shared/domain/exceptions/domain.exception';
-import type { ApplicationRepository } from '../../../identity/domain/repositories/application.repository';
-import { APPLICATION_REPOSITORY } from '../../../identity/domain/repositories/application.repository';
 import { CONTABILIDAD_PERIOD_STATUS } from '../../domain/constants/contabilidad-period.defaults';
+import type {
+  ClosePeriodResultDto,
+  ContabilidadClosingRepository,
+  ReopenPeriodResultDto,
+} from '../../domain/repositories/contabilidad-closing.repository';
+import { CONTABILIDAD_CLOSING_REPOSITORY } from '../../domain/repositories/contabilidad-closing.repository';
 import type { ContabilidadFinancialRepository } from '../../domain/repositories/contabilidad-financial.repository';
 import { CONTABILIDAD_FINANCIAL_REPOSITORY } from '../../domain/repositories/contabilidad-financial.repository';
-import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
-import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
-import { PeriodTransactionPort } from '../ports/period-transaction.port';
+import { ContabilidadContextService } from './contabilidad-context.service';
 
-const CONTABILIDAD_SLUG = 'contabilidad';
-
-function assertContabilidadSlug(slug: string | undefined | null) {
-  if (slug?.trim() !== CONTABILIDAD_SLUG) {
-    throw new BadRequestException(
-      'Esta operación solo aplica a Contabilidad (applicationSlug=contabilidad).',
-    );
-  }
+function toBadRequest(error: unknown, fallback: string): never {
+  if (error instanceof BadRequestException) throw error;
+  throw new BadRequestException(
+    error instanceof Error && error.message ? error.message : fallback,
+  );
 }
 
+/**
+ * Cierre mensual (bloqueo con checklist, sin regularizar), cierre anual en
+ * diciembre (destino, 80–89 → 89 → 59 y apertura), reapertura con motivo y
+ * diferencia de cambio al cierre. Todas las operaciones se auditan dentro de
+ * la misma transacción (ver ContabilidadClosingPrismaRepository).
+ */
 @Injectable()
 export class ContabilidadClosingOperationsService {
   constructor(
+    @Inject(CONTABILIDAD_CLOSING_REPOSITORY)
+    private readonly closing: ContabilidadClosingRepository,
     @Inject(CONTABILIDAD_FINANCIAL_REPOSITORY)
     private readonly financial: ContabilidadFinancialRepository,
-    @Inject(CONTABILIDAD_PERIOD_REPOSITORY)
-    private readonly periods: ContabilidadPeriodRepository,
-    @Inject(APPLICATION_REPOSITORY)
-    private readonly applications: ApplicationRepository,
-    private readonly transactions: PeriodTransactionPort,
+    private readonly context: ContabilidadContextService,
   ) {}
 
-  private async resolveApplicationId(
-    applicationSlug?: string,
-  ): Promise<string> {
-    assertContabilidadSlug(applicationSlug ?? CONTABILIDAD_SLUG);
-    const app = await this.applications.findBySlug(CONTABILIDAD_SLUG);
-    if (!app)
-      throw new EntityNotFoundException('Application', CONTABILIDAD_SLUG);
-    return app.id;
+  private requirePeriodId(periodId: string): string {
+    if (!periodId?.trim())
+      throw new BadRequestException('periodId es obligatorio.');
+    return periodId.trim();
   }
 
   async getClosingPreview(
     applicationSlug: string | undefined,
     periodId: string,
   ) {
-    if (!periodId?.trim())
-      throw new BadRequestException('periodId es obligatorio.');
-    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const id = this.requirePeriodId(periodId);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
     try {
-      return await this.financial.getClosingPreview(
-        applicationId,
-        periodId.trim(),
-      );
-    } catch (e) {
-      const message =
-        e instanceof Error
-          ? e.message
-          : 'No se pudo obtener la vista previa de cierre.';
-      throw new BadRequestException(message);
+      const preview = await this.closing.getClosingPreview(applicationId, id);
+      const [balanceSheet, incomeStatement] = await Promise.all([
+        this.financial.getBalanceSheet(applicationId, id),
+        this.financial.getIncomeStatement(applicationId, id),
+      ]);
+      return {
+        ...preview,
+        balanceSheetPreview: {
+          totalAssets: balanceSheet.assets.total,
+          totalLiabilities: balanceSheet.liabilities.total,
+          totalEquity: balanceSheet.equity.total,
+          isBalanced: balanceSheet.isBalanced,
+        },
+        incomeStatementPreview: { netIncome: incomeStatement.netIncome },
+      };
+    } catch (error) {
+      toBadRequest(error, 'No se pudo obtener la vista previa de cierre.');
     }
   }
 
   async closePeriod(
     applicationSlug: string | undefined,
     periodId: string,
-    options?: { postRegularization?: boolean; userId?: string | null },
-  ) {
-    if (!periodId?.trim())
-      throw new BadRequestException('periodId es obligatorio.');
-    const applicationId = await this.resolveApplicationId(applicationSlug);
-    const id = periodId.trim();
-    const postRegularization = options?.postRegularization !== false;
-
-    const preview = await this.getClosingPreview(applicationSlug, id);
-    if (!preview.canClose) {
-      throw new BadRequestException(
-        'No se puede cerrar el periodo. Revise los ítems marcados como error en el checklist.',
-      );
+    options?: { revalueFx?: boolean; userId?: string | null },
+  ): Promise<ClosePeriodResultDto> {
+    const id = this.requirePeriodId(periodId);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    try {
+      return await this.closing.closePeriod(applicationId, id, {
+        revalueFx: options?.revalueFx === true,
+        userId: options?.userId ?? null,
+      });
+    } catch (error) {
+      toBadRequest(error, 'No se pudo cerrar el periodo.');
     }
+  }
 
-    // Regularización y cambio de estado van juntos; el bloqueo evita cierres dobles.
-    return this.transactions.withLockedPeriod(id, async () => {
-      const existing = await this.periods.findPeriodById(applicationId, id);
-      if (!existing)
-        throw new EntityNotFoundException('ContabilidadPeriod', id);
-      if (existing.status === CONTABILIDAD_PERIOD_STATUS.CLOSED)
-        throw new BadRequestException('El periodo ya está cerrado.');
-
-      let regularization: Awaited<
-        ReturnType<
-          ContabilidadFinancialRepository['createClosingRegularizationEntry']
-        >
-      > | null = null;
-      if (postRegularization) {
-        try {
-          regularization =
-            await this.financial.createClosingRegularizationEntry(
-              applicationId,
-              id,
-              options?.userId ?? null,
-            );
-        } catch (e) {
-          const message =
-            e instanceof Error
-              ? e.message
-              : 'No se pudo generar la regularización de cierre.';
-          throw new BadRequestException(message);
-        }
-      }
-
-      const closed = await this.periods.setPeriodStatus(
+  async reopenPeriod(
+    applicationSlug: string | undefined,
+    periodId: string,
+    reason: string | undefined,
+    userId?: string | null,
+  ): Promise<ReopenPeriodResultDto> {
+    const id = this.requirePeriodId(periodId);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    try {
+      return await this.closing.reopenPeriod(
         applicationId,
         id,
-        CONTABILIDAD_PERIOD_STATUS.CLOSED,
+        reason ?? '',
+        userId ?? null,
       );
-      return { ...closed, regularization };
-    });
+    } catch (error) {
+      toBadRequest(error, 'No se pudo reabrir el periodo.');
+    }
+  }
+
+  /**
+   * Camino antiguo `PATCH /contabilidad-periods/:id/status`: aplica las mismas
+   * reglas que el cierre y la reapertura dedicados (no las evita).
+   */
+  async setStatus(
+    applicationSlug: string | undefined,
+    periodId: string,
+    status: string,
+    options: { reason?: string; userId?: string | null },
+  ) {
+    if (status === CONTABILIDAD_PERIOD_STATUS.CLOSED)
+      return this.closePeriod(applicationSlug, periodId, {
+        userId: options.userId,
+      });
+    if (status === CONTABILIDAD_PERIOD_STATUS.OPEN)
+      return this.reopenPeriod(
+        applicationSlug,
+        periodId,
+        options.reason,
+        options.userId,
+      );
+    throw new BadRequestException('El estado debe ser «abierto» o «cerrado».');
+  }
+
+  async previewFxRevaluation(
+    applicationSlug: string | undefined,
+    periodId: string,
+  ) {
+    const id = this.requirePeriodId(periodId);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    try {
+      return await this.closing.previewFxRevaluation(applicationId, id);
+    } catch (error) {
+      toBadRequest(error, 'No se pudo calcular la diferencia de cambio.');
+    }
+  }
+
+  async postFxRevaluation(
+    applicationSlug: string | undefined,
+    periodId: string,
+    userId?: string | null,
+  ) {
+    const id = this.requirePeriodId(periodId);
+    const applicationId =
+      await this.context.resolveApplicationId(applicationSlug);
+    try {
+      return await this.closing.postFxRevaluation(
+        applicationId,
+        id,
+        userId ?? null,
+      );
+    } catch (error) {
+      toBadRequest(error, 'No se pudo registrar la diferencia de cambio.');
+    }
   }
 }

@@ -1,4 +1,7 @@
-import { RequiresApplication } from '../../../../shared/presentation/decorators/application-access.decorators';
+import {
+  RequiresAccessLevel,
+  RequiresApplication,
+} from '../../../../shared/presentation/decorators/application-access.decorators';
 import {
   Body,
   Controller,
@@ -42,7 +45,10 @@ export class ContabilidadSolController {
   }
 
   @Put('credentials')
-  @ApiOperation({ summary: 'Guardar credenciales SOL (clave enmascarada)' })
+  @RequiresAccessLevel('ADMIN')
+  @ApiOperation({
+    summary: 'Guardar credenciales SOL (clave cifrada; solo administradores)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'legalEntityId', required: false })
   saveCredentials(

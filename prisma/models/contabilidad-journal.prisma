@@ -5,10 +5,16 @@ model ContabilidadJournalEntry {
   applicationId String   @map("application_id")
   legalEntityId String   @map("legal_entity_id")
   periodId      String   @map("period_id")
-  entryNumber   Int      @map("entry_number")
+  /// Correlativo por entidad y periodo; se asigna al contabilizar (0 = borrador sin número).
+  entryNumber   Int      @default(0) @map("entry_number")
   entryDate     DateTime @map("entry_date") @db.Date
   description   String
   status        String   @default("DRAFT")
+  /// NORMAL, APERTURA, AJUSTE, DESTINO, CIERRE, DIFERENCIA_CAMBIO o REVERSION.
+  entryKind     String   @default("NORMAL") @map("entry_kind")
+  /// Documento de origen (SALES_INVOICE, TREASURY_MOVEMENT…) cuando el asiento es automático.
+  sourceType    String?  @map("source_type")
+  sourceId      String?  @map("source_id")
   totalDebit    Decimal  @default(0) @map("total_debit") @db.Decimal(14, 2)
   totalCredit   Decimal  @default(0) @map("total_credit") @db.Decimal(14, 2)
   reversalOfId  String?  @map("reversal_of_id")
@@ -45,6 +51,8 @@ model ContabilidadJournalEntry {
   @@index([legalEntityId])
   @@index([periodId])
   @@index([applicationId, status])
+  @@index([legalEntityId, periodId, entryKind], map: "contabilidad_journal_entries_entity_period_kind_idx")
+  @@index([sourceType, sourceId], map: "contabilidad_journal_entries_source_idx")
   @@index([entryDate])
   @@map("contabilidad_journal_entries")
 }

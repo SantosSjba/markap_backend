@@ -24,16 +24,25 @@ model ContabilidadCompanyProfile {
 }
 
 model ContabilidadAppSettings {
-  id                   String  @id @default(uuid())
-  applicationId        String  @unique @map("application_id")
-  taxRegime            String  @default("GENERAL") @map("tax_regime")
-  isDetractionAgent    Boolean @default(false) @map("is_detraction_agent")
-  isRetentionAgent     Boolean @default(false) @map("is_retention_agent")
-  isPerceptionAgent    Boolean @default(false) @map("is_perception_agent")
-  igvPercent           Decimal @default(18) @map("igv_percent") @db.Decimal(5, 2)
-  currencyCode         String  @default("PEN") @map("currency_code")
-  fiscalYearStartMonth Int     @default(1) @map("fiscal_year_start_month")
-  amountDecimals       Int     @default(2) @map("amount_decimals")
+  id                   String   @id @default(uuid())
+  applicationId        String   @unique @map("application_id")
+  taxRegime            String   @default("GENERAL") @map("tax_regime")
+  isDetractionAgent    Boolean  @default(false) @map("is_detraction_agent")
+  isRetentionAgent     Boolean  @default(false) @map("is_retention_agent")
+  isPerceptionAgent    Boolean  @default(false) @map("is_perception_agent")
+  igvPercent           Decimal  @default(18) @map("igv_percent") @db.Decimal(5, 2)
+  /// LEGAL: tasa IGV+IPM según la tabla vigente a la fecha; REDUCED_MYPE: tasa reducida
+  /// restaurantes/hoteles (Ley 31556/32219); CUSTOM: usa igvPercent (0% se respeta).
+  igvRateMode          String   @default("LEGAL") @map("igv_rate_mode")
+  /// Obligado a llevar RVIE/RCE en SIRE (si es true no se generan PLE 14.1/8.1).
+  sireObligated        Boolean  @default(true) @map("sire_obligated")
+  /// Ingresos netos del ejercicio anterior (para libros obligatorios por tramo de UIT).
+  previousYearIncome   Decimal? @map("previous_year_income") @db.Decimal(16, 2)
+  /// Coeficiente de pagos a cuenta (art. 85 LIR). Nulo = sin impuesto calculado el año anterior.
+  incomeTaxCoefficient Decimal? @map("income_tax_coefficient") @db.Decimal(8, 4)
+  currencyCode         String   @default("PEN") @map("currency_code")
+  fiscalYearStartMonth Int      @default(1) @map("fiscal_year_start_month")
+  amountDecimals       Int      @default(2) @map("amount_decimals")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

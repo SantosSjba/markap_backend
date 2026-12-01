@@ -8,6 +8,8 @@ export interface ContabilidadSolCredentialsDto {
   solUser: string;
   solPasswordHint: string | null;
   hasSolPassword: boolean;
+  /** La clave anterior (base64) se borró en la migración: pedir que se vuelva a ingresar. */
+  secretReentryRequired: boolean;
   useSandbox: boolean;
   isActive: boolean;
   updatedAt: string;
@@ -72,6 +74,11 @@ export interface ContabilidadSolRepository {
     legalEntityId: string,
     input: UpsertSolCredentialsInput,
   ): Promise<ContabilidadSolCredentialsDto>;
+  /** Clave SOL descifrada (solo para integraciones reales; nunca exponer por HTTP). */
+  readSolPassword(
+    applicationId: string,
+    legalEntityId: string,
+  ): Promise<string | null>;
   listDeclarations(
     applicationId: string,
     legalEntityId: string,

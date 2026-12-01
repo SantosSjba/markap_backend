@@ -2,9 +2,11 @@
 
 > **Objetivo:** Construir el módulo contable-financiero de MARKAP como **procesos de negocio** (no tablas sueltas), cumpliendo la normativa contable y tributaria peruana aplicable a empresas del grupo, con salida a **libros electrónicos (PLE)** y estados financieros.
 >
-> **Última actualización:** 2026-05-27  
+> **Última actualización:** 2026-12-01  
 > **App slug:** `contabilidad` · **Base path:** `/contabilidad`  
-> **Estado general:** Fases 0–22 completadas — **contabilidad standalone operativo**. **Siguiente: Fase 23** (integración apps MARKAP, al final). CPE/SOL en producción real depende de credenciales del cliente.
+> **Estado general (dic-2026):** la auditoría de diciembre mostró que varias fases marcadas aquí como completas no lo estaban (estados financieros, cierre, PCGE, multimoneda, PLE, CPE, SOL, multi-RUC). Se rehízo el módulo completo en back y front: ver [auditoría](CONTABILIDAD_AUDITORIA_2026-12.md), [plan de actualización](CONTABILIDAD_ACTUALIZACION_2026-12.md) y [cambios de API](CONTABILIDAD_API_CAMBIOS_2026-12.md). **Estos documentos mandan sobre las fases de abajo.**
+>
+> **Pendiente real:** proveedor OSE/PSE real y firma del XML (hoy el CPE y SOL son **simulados** y así se rotulan); validar los archivos PLE/SIRE con PVSIRE y el validador PLE de SUNAT (campos marcados como inciertos en el código); casillas exactas del PDT 621; UIT 2027 al publicarse; migración al PCGE 2026 antes del 01/01/2028; Fase 23 (integración con las demás apps). Despliegue: requiere `CONTABILIDAD_SECRETS_KEY` (32 bytes) para guardar la clave SOL y el token CPE cifrados.
 
 ---
 

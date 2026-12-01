@@ -3,6 +3,7 @@ import { PrismaModule } from '../../../../shared/infrastructure/database/prisma.
 import { PrismaService } from '../../../../shared/infrastructure/database/prisma/prisma.service';
 import { CONTABILIDAD_ACCOUNT_REPOSITORY } from '../../domain/repositories/contabilidad-account.repository';
 import { CONTABILIDAD_AUDIT_REPOSITORY } from '../../domain/repositories/contabilidad-audit.repository';
+import { CONTABILIDAD_CLOSING_REPOSITORY } from '../../domain/repositories/contabilidad-closing.repository';
 import { CONTABILIDAD_CONFIG_REPOSITORY } from '../../domain/repositories/contabilidad-config.repository';
 import { CONTABILIDAD_CPE_REPOSITORY } from '../../domain/repositories/contabilidad-cpe.repository';
 import { CONTABILIDAD_EXTENSIONS_REPOSITORY } from '../../domain/repositories/contabilidad-extensions.repository';
@@ -16,10 +17,12 @@ import { CONTABILIDAD_PURCHASES_REPOSITORY } from '../../domain/repositories/con
 import { CONTABILIDAD_REPORTS_REPOSITORY } from '../../domain/repositories/contabilidad-reports.repository';
 import { CONTABILIDAD_SALES_REPOSITORY } from '../../domain/repositories/contabilidad-sales.repository';
 import { CONTABILIDAD_SOL_REPOSITORY } from '../../domain/repositories/contabilidad-sol.repository';
+import { CONTABILIDAD_TAX_PARAMETERS_REPOSITORY } from '../../domain/repositories/contabilidad-tax-parameters.repository';
 import { CONTABILIDAD_TAXES_REPOSITORY } from '../../domain/repositories/contabilidad-taxes.repository';
 import { CONTABILIDAD_TREASURY_REPOSITORY } from '../../domain/repositories/contabilidad-treasury.repository';
 import { ContabilidadAccountPrismaRepository } from './repositories/contabilidad-account-prisma.repository';
 import { ContabilidadAuditPrismaRepository } from './repositories/contabilidad-audit-prisma.repository';
+import { ContabilidadClosingPrismaRepository } from './repositories/contabilidad-closing-prisma.repository';
 import { ContabilidadConfigPrismaRepository } from './repositories/contabilidad-config-prisma.repository';
 import { ContabilidadCpePrismaRepository } from './repositories/contabilidad-cpe-prisma.repository';
 import { ContabilidadExtensionsPrismaRepository } from './repositories/contabilidad-extensions-prisma.repository';
@@ -33,6 +36,7 @@ import { ContabilidadPurchasesPrismaRepository } from './repositories/contabilid
 import { ContabilidadReportsPrismaRepository } from './repositories/contabilidad-reports-prisma.repository';
 import { ContabilidadSalesPrismaRepository } from './repositories/contabilidad-sales-prisma.repository';
 import { ContabilidadSolPrismaRepository } from './repositories/contabilidad-sol-prisma.repository';
+import { ContabilidadTaxParametersPrismaRepository } from './repositories/contabilidad-tax-parameters-prisma.repository';
 import { ContabilidadTaxesPrismaRepository } from './repositories/contabilidad-taxes-prisma.repository';
 import { ContabilidadTreasuryPrismaRepository } from './repositories/contabilidad-treasury-prisma.repository';
 @Module({
@@ -80,6 +84,10 @@ import { ContabilidadTreasuryPrismaRepository } from './repositories/contabilida
       useClass: ContabilidadFinancialPrismaRepository,
     },
     {
+      provide: CONTABILIDAD_CLOSING_REPOSITORY,
+      useClass: ContabilidadClosingPrismaRepository,
+    },
+    {
       provide: CONTABILIDAD_REPORTS_REPOSITORY,
       useFactory: (
         prisma: PrismaService,
@@ -116,6 +124,10 @@ import { ContabilidadTreasuryPrismaRepository } from './repositories/contabilida
       provide: CONTABILIDAD_SOL_REPOSITORY,
       useClass: ContabilidadSolPrismaRepository,
     },
+    {
+      provide: CONTABILIDAD_TAX_PARAMETERS_REPOSITORY,
+      useClass: ContabilidadTaxParametersPrismaRepository,
+    },
   ],
   exports: [
     CONTABILIDAD_CONFIG_REPOSITORY,
@@ -128,6 +140,7 @@ import { ContabilidadTreasuryPrismaRepository } from './repositories/contabilida
     CONTABILIDAD_TAXES_REPOSITORY,
     CONTABILIDAD_PLE_REPOSITORY,
     CONTABILIDAD_FINANCIAL_REPOSITORY,
+    CONTABILIDAD_CLOSING_REPOSITORY,
     CONTABILIDAD_REPORTS_REPOSITORY,
     CONTABILIDAD_EXTENSIONS_REPOSITORY,
     CONTABILIDAD_INVENTORY_REPOSITORY,
@@ -135,6 +148,7 @@ import { ContabilidadTreasuryPrismaRepository } from './repositories/contabilida
     CONTABILIDAD_AUDIT_REPOSITORY,
     CONTABILIDAD_CPE_REPOSITORY,
     CONTABILIDAD_SOL_REPOSITORY,
+    CONTABILIDAD_TAX_PARAMETERS_REPOSITORY,
   ],
 })
 export class ContabilidadPersistenceModule {}

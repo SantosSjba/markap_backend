@@ -1,0 +1,64 @@
+/// Parámetros tributarios con vigencia (Perú): UIT por año, tasas IGV/IPM y
+/// parámetros de renta por régimen. Son datos legales comunes a todas las
+/// empresas de Contabilidad; se siembran en la migración
+/// 20261201110000_contabilidad_tax_compliance y se leen con taxParamsAt(fecha).
+
+model ContabilidadUitValue {
+  id             String  @id @default(uuid())
+  year           Int     @unique
+  amount         Decimal @db.Decimal(14, 2)
+  legalReference String? @map("legal_reference")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("contabilidad_uit_values")
+}
+
+/// Tasa de IGV + IPM vigente desde `validFrom` (Ley 32387). `rateKind`:
+/// STANDARD (general) o REDUCED_MYPE (restaurantes/hoteles, Ley 31556/32219).
+model ContabilidadIgvRate {
+  id             String   @id @default(uuid())
+  rateKind       String   @default("STANDARD") @map("rate_kind")
+  validFrom      DateTime @map("valid_from") @db.Date
+  igvPercent     Decimal  @map("igv_percent") @db.Decimal(5, 2)
+  ipmPercent     Decimal  @map("ipm_percent") @db.Decimal(5, 2)
+  legalReference String?  @map("legal_reference")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([rateKind, validFrom])
+  @@map("contabilidad_igv_rates")
+}
+
+/// Parámetros de renta por régimen (GENERAL, RMT, RER) vigentes desde `validFrom`.
+model ContabilidadTaxRegimeParameter {
+  id        String   @id @default(uuid())
+  regime    String
+  validFrom DateTime @map("valid_from") @db.Date
+
+  /// Tasa anual del impuesto a la renta (exceso del tramo reducido en RMT).
+  annualRatePercent         Decimal? @map("annual_rate_percent") @db.Decimal(5, 2)
+  /// RMT: tasa del primer tramo (10%) y su límite en UIT (15).
+  reducedBracketRatePercent Decimal? @map("reduced_bracket_rate_percent") @db.Decimal(5, 2)
+  reducedBracketLimitUit    Decimal? @map("reduced_bracket_limit_uit") @db.Decimal(10, 2)
+  /// Pago a cuenta mínimo (1.5%) cuando se compara con el coeficiente.
+  advanceMinimumPercent     Decimal? @map("advance_minimum_percent") @db.Decimal(5, 2)
+  /// RMT: pago a cuenta reducido (1%) mientras los ingresos anuales no superen el límite.
+  advanceReducedPercent     Decimal? @map("advance_reduced_percent") @db.Decimal(5, 2)
+  advanceReducedLimitUit    Decimal? @map("advance_reduced_limit_uit") @db.Decimal(10, 2)
+  /// RER: cuota mensual definitiva (1.5%), sin regularización anual.
+  monthlyFinalRatePercent   Decimal? @map("monthly_final_rate_percent") @db.Decimal(5, 2)
+  /// Límites de acogimiento al régimen.
+  incomeLimitUit            Decimal? @map("income_limit_uit") @db.Decimal(10, 2)
+  incomeLimitAmount         Decimal? @map("income_limit_amount") @db.Decimal(14, 2)
+  hasAnnualReturn           Boolean  @default(true) @map("has_annual_return")
+  legalReference            String?  @map("legal_reference")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([regime, validFrom])
+  @@map("contabilidad_tax_regime_parameters")
+}

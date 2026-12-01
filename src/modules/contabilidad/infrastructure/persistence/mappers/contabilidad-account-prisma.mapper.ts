@@ -13,6 +13,8 @@ export const ContabilidadAccountPrismaMapper = {
     isSystem: boolean;
     sortOrder: number;
     hasMovements: boolean;
+    chartVersion: string;
+    analyticalDestinationCode: string | null;
   }): ContabilidadAccountFlatDto {
     return {
       id: row.id,
@@ -26,6 +28,8 @@ export const ContabilidadAccountPrismaMapper = {
       isSystem: row.isSystem,
       sortOrder: row.sortOrder,
       hasMovements: row.hasMovements,
+      chartVersion: row.chartVersion,
+      analyticalDestinationCode: row.analyticalDestinationCode,
     };
   },
 };

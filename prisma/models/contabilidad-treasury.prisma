@@ -68,11 +68,19 @@ model ContabilidadTreasuryMovement {
   foreignAmount    Decimal?  @map("foreign_amount") @db.Decimal(14, 2)
   exchangeRate     Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
   amount           Decimal   @db.Decimal(14, 2)
+  /// Transferencias entre monedas: diferencia de cambio en soles (+ ganancia 776, − pérdida 676).
+  fxDifference     Decimal   @default(0) @map("fx_difference") @db.Decimal(14, 2)
   movementDate     DateTime  @map("movement_date") @db.Date
   description      String
+  /// Origen: MANUAL, TRANSFER, SALES_COLLECTION, PURCHASE_PAYMENT, DETRACCION, PERCEPTION.
+  originType       String    @default("MANUAL") @map("origin_type")
+  status           String    @default("ACTIVE")
   journalEntryId   String?   @map("journal_entry_id")
   reconciliationId String?   @map("reconciliation_id")
   reconciledAt     DateTime? @map("reconciled_at")
+  cancelledAt      DateTime? @map("cancelled_at")
+  cancelledBy      String?   @map("cancelled_by")
+  cancelReason     String?   @map("cancel_reason")
   createdBy        String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -98,17 +106,23 @@ model ContabilidadTreasuryMovement {
   @@index([bankAccountId])
   @@index([transferGroupId])
   @@index([movementDate])
+  @@index([status])
   @@map("contabilidad_treasury_movements")
 }
 
 model ContabilidadBankReconciliation {
-  id               String  @id @default(uuid())
-  applicationId    String  @map("application_id")
-  bankAccountId    String  @map("bank_account_id")
-  periodId         String  @map("period_id")
-  statementBalance Decimal @map("statement_balance") @db.Decimal(14, 2)
-  notes            String?
-  status           String  @default("OPEN")
+  id                String   @id @default(uuid())
+  applicationId     String   @map("application_id")
+  bankAccountId     String   @map("bank_account_id")
+  periodId          String   @map("period_id")
+  statementBalance  Decimal  @map("statement_balance") @db.Decimal(14, 2)
+  notes             String?
+  status            String   @default("OPEN")
+  /// Al cerrar: saldo en libros, diferencia y justificación (obligatoria si la diferencia ≠ 0).
+  closedBookBalance Decimal? @map("closed_book_balance") @db.Decimal(14, 2)
+  closedDifference  Decimal? @map("closed_difference") @db.Decimal(14, 2)
+  justification     String?
+  closedBy          String?  @map("closed_by")
 
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")

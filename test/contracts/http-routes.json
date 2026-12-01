@@ -1314,7 +1314,7 @@
     "method": "listTree",
     "decorators": [
       "Get('tree')",
-      "ApiOperation({\n    summary: 'Plan de cuentas PCGE en árbol (con seed automático)',\n  })",
+      "ApiOperation({\n    summary:\n      'Plan de cuentas PCGE en árbol (la primera vez siembra el PCGE 2019)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'search', required: false })"
     ]
@@ -1379,7 +1379,7 @@
     "method": "create",
     "decorators": [
       "Post()",
-      "ApiOperation({ summary: 'Crear cuenta bajo una cuenta título' })",
+      "ApiOperation({\n    summary:\n      'Crear subcuenta (código = padre + un dígito; el tipo se hereda del padre)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1395,7 +1395,7 @@
     "method": "update",
     "decorators": [
       "Patch(':id')",
-      "ApiOperation({ summary: 'Actualizar cuenta' })",
+      "ApiOperation({\n    summary:\n      'Actualizar cuenta (código, tipo y movimiento bloqueados si tiene asientos)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1427,20 +1427,23 @@
     "method": "listLogs",
     "decorators": [
       "Get('logs')",
-      "ApiOperation({ summary: 'Consultar log de auditoría contable' })",
+      "ApiOperation({\n    summary:\n      'Consultar log de auditoría contable (paginado; filtros por acción, entidad, usuario y fechas)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })",
       "ApiQuery({ name: 'entityType', required: false })",
       "ApiQuery({ name: 'action', required: false })",
       "ApiQuery({ name: 'dateFrom', required: false })",
       "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({ name: 'userId', required: false })",
+      "ApiQuery({ name: 'search', required: false })",
+      "ApiQuery({ name: 'page', required: false })",
       "ApiQuery({ name: 'limit', required: false })"
     ]
   },
   {
     "controller": "ContabilidadClosingController",
     "classDecorators": [
-      "ApiTags('Contabilidad — Cierre mensual')",
+      "ApiTags('Contabilidad — Cierre de periodos')",
       "RequiresApplication('contabilidad')",
       "Controller('contabilidad-closing')",
       "UseGuards(JwtAuthGuard)",
@@ -1456,7 +1459,7 @@
   {
     "controller": "ContabilidadClosingController",
     "classDecorators": [
-      "ApiTags('Contabilidad — Cierre mensual')",
+      "ApiTags('Contabilidad — Cierre de periodos')",
       "RequiresApplication('contabilidad')",
       "Controller('contabilidad-closing')",
       "UseGuards(JwtAuthGuard)",
@@ -1465,7 +1468,55 @@
     "method": "closePeriod",
     "decorators": [
       "Post(':periodId/close')",
-      "ApiOperation({ summary: 'Cerrar periodo contable tras validar checklist' })",
+      "ApiOperation({\n    summary:\n      'Cerrar periodo tras validar el checklist (diciembre: cierre del ejercicio y apertura)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadClosingController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Cierre de periodos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-closing')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "reopenPeriod",
+    "decorators": [
+      "Post(':periodId/reopen')",
+      "ApiOperation({\n    summary:\n      'Reabrir periodo con motivo (solo si no hay periodos posteriores cerrados)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadClosingController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Cierre de periodos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-closing')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "previewFxRevaluation",
+    "decorators": [
+      "Get(':periodId/fx-revaluation')",
+      "ApiOperation({\n    summary: 'Calcular la diferencia de cambio al cierre (sin registrar)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadClosingController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Cierre de periodos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-closing')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "postFxRevaluation",
+    "decorators": [
+      "Post(':periodId/fx-revaluation')",
+      "ApiOperation({\n    summary: 'Registrar el asiento de diferencia de cambio (676/776)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1481,10 +1532,42 @@
     "method": "bootstrap",
     "decorators": [
       "Get('bootstrap')",
-      "ApiOperation({\n    summary:\n      'Inicialización contable: empresa, entidades legales, periodos, PCGE, tesorería y tributos',\n  })",
+      "ApiOperation({\n    summary:\n      'Contexto contable (solo lectura): empresa, entidades legales, periodos del año y series. Indica setupRequired si falta la configuración inicial',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })",
       "ApiQuery({\n    name: 'year',\n    required: false,\n    description: 'Año fiscal para generar periodos',\n  })"
+    ]
+  },
+  {
+    "controller": "ContabilidadConfigController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Configuración')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "setup",
+    "decorators": [
+      "Post('setup')",
+      "ApiOperation({\n    summary:\n      'Configuración inicial (idempotente): catálogos, PCGE, tesorería, tributos y periodos del año anterior, actual y siguiente',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadConfigController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Configuración')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-config')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listDocumentSeries",
+    "decorators": [
+      "Get('document-series')",
+      "ApiOperation({\n    summary:\n      'Series SUNAT configuradas con el siguiente número (sin reservarlo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
   {
@@ -1579,7 +1662,8 @@
     "method": "saveProviderConfig",
     "decorators": [
       "Put('provider-config')",
-      "ApiOperation({ summary: 'Guardar configuración OSE/PSE' })",
+      "RequiresAccessLevel('ADMIN')",
+      "ApiOperation({\n    summary:\n      'Guardar configuración OSE/PSE (token cifrado; solo administradores)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })"
     ]
@@ -1597,6 +1681,74 @@
     "decorators": [
       "Post('emit/sales-invoices/:invoiceId')",
       "ApiOperation({ summary: 'Emitir electrónicamente un comprobante de venta' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "emitSalesCreditNote",
+    "decorators": [
+      "Post('emit/sales-credit-notes/:noteId')",
+      "ApiOperation({\n    summary: 'Emitir electrónicamente una nota de crédito de venta',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "emitSalesDebitNote",
+    "decorators": [
+      "Post('emit/sales-debit-notes/:noteId')",
+      "ApiOperation({\n    summary: 'Emitir electrónicamente una nota de débito de venta',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "sendDailySummary",
+    "decorators": [
+      "Post('emit/daily-summary')",
+      "ApiOperation({\n    summary: 'Enviar resumen diario de boletas de una fecha (plazo 7 días)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "voidSalesInvoices",
+    "decorators": [
+      "Post('emit/voided-documents')",
+      "ApiOperation({\n    summary:\n      'Comunicación de baja de facturas (plazo 7 días; luego nota de crédito)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })"
     ]
@@ -1634,6 +1786,40 @@
     ]
   },
   {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "testProviderConfig",
+    "decorators": [
+      "Post('provider-config/test')",
+      "RequiresAccessLevel('ADMIN')",
+      "ApiOperation({\n    summary:\n      'Probar conexión con el OSE/PSE (consulta inofensiva; solo administradores)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadCpeController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Facturación electrónica CPE')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-cpe')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "refreshDocumentStatus",
+    "decorators": [
+      "Post('documents/:logId/refresh-status')",
+      "ApiOperation({\n    summary: 'Consultar en el OSE/PSE el estado de un envío pendiente',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
     "controller": "ContabilidadExtensionsController",
     "classDecorators": [
       "ApiTags('Contabilidad — Extensiones')",
@@ -1658,10 +1844,45 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "resolveExchangeRate",
+    "decorators": [
+      "Get('exchange-rates/resolve')",
+      "ApiOperation({\n    summary:\n      'Tipo de cambio para una fecha (o el último publicado) según la naturaleza: compra para activos/ventas/cobranzas, venta para pasivos/compras/pagos/IGV',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'currencyCode', required: true })",
+      "ApiQuery({ name: 'date', required: true })",
+      "ApiQuery({ name: 'nature', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadExtensionsController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Extensiones')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-extensions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "upsertExchangeRate",
     "decorators": [
       "Post('exchange-rates')",
-      "ApiOperation({ summary: 'Crear o actualizar tipo de cambio' })",
+      "ApiOperation({\n    summary: 'Crear o actualizar tipo de cambio (3 decimales; compra ≤ venta)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadExtensionsController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Extensiones')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-extensions')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "deleteExchangeRate",
+    "decorators": [
+      "Delete('exchange-rates/:id')",
+      "ApiOperation({\n    summary:\n      'Eliminar un tipo de cambio (auditado; los documentos conservan el tipo guardado)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -1807,8 +2028,13 @@
     "method": "listElectronicDocumentLogs",
     "decorators": [
       "Get('electronic-document-logs')",
-      "ApiOperation({ summary: 'Listar trazabilidad CPE (sin OSE)' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({\n    summary:\n      'Listar trazabilidad CPE (estado, respuesta SUNAT, simulado, fecha de emisión y plazo de envío)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'documentKind', required: false })",
+      "ApiQuery({ name: 'search', required: false })",
+      "ApiQuery({ name: 'sourceType', required: false })",
+      "ApiQuery({ name: 'sourceId', required: false })"
     ]
   },
   {
@@ -1907,10 +2133,15 @@
     "method": "getBalanceSheet",
     "decorators": [
       "Get('balance-sheet')",
-      "ApiOperation({ summary: 'Balance general con comparativo periodo anterior' })",
+      "ApiOperation({\n    summary:\n      'Estado de situación financiera (corriente / no corriente) con comparativo',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
-      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })"
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })"
     ]
   },
   {
@@ -1925,10 +2156,16 @@
     "method": "getIncomeStatement",
     "decorators": [
       "Get('income-statement')",
-      "ApiOperation({\n    summary: 'Estado de resultados con comparativo periodo anterior',\n  })",
+      "ApiOperation({\n    summary:\n      'Estado de resultados por naturaleza o por función (formato SMV) con comparativo',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
-      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })"
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({\n    name: 'format',\n    required: false,\n    enum: ['NATURALEZA', 'FUNCION'],\n  })"
     ]
   },
   {
@@ -1943,10 +2180,16 @@
     "method": "getCashFlow",
     "decorators": [
       "Get('cash-flow')",
-      "ApiOperation({\n    summary: 'Estado de flujo de efectivo (método indirecto v1)',\n  })",
+      "ApiOperation({\n    summary:\n      'Estado de flujo de efectivo NIC 7 (método indirecto o directo), conciliado con la cuenta 10',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
-      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })"
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'comparePrior', required: false, type: Boolean })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({ name: 'method', required: false, enum: ['INDIRECT', 'DIRECT'] })"
     ]
   },
   {
@@ -1963,8 +2206,15 @@
       "Get('export/excel')",
       "ApiOperation({ summary: 'Exportar reportes financieros a Excel' })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
-      "ApiQuery({\n    name: 'type',\n    required: true,\n    enum: ['balance-sheet', 'income-statement', 'trial-balance', 'cash-flow'],\n  })",
+      "ApiQuery({ name: 'type', required: true, enum: EXPORT_TYPES })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({\n    name: 'format',\n    required: false,\n    enum: ['NATURALEZA', 'FUNCION'],\n  })",
+      "ApiQuery({ name: 'method', required: false, enum: ['INDIRECT', 'DIRECT'] })",
       "ApiQuery({ name: 'costCenterId', required: false })"
     ]
   },
@@ -1982,8 +2232,15 @@
       "Get('export/pdf')",
       "ApiOperation({ summary: 'Exportar reportes financieros a PDF' })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
-      "ApiQuery({\n    name: 'type',\n    required: true,\n    enum: ['balance-sheet', 'income-statement', 'trial-balance', 'cash-flow'],\n  })",
+      "ApiQuery({ name: 'type', required: true, enum: EXPORT_TYPES })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({\n    name: 'format',\n    required: false,\n    enum: ['NATURALEZA', 'FUNCION'],\n  })",
+      "ApiQuery({ name: 'method', required: false, enum: ['INDIRECT', 'DIRECT'] })",
       "ApiQuery({ name: 'costCenterId', required: false })"
     ]
   },
@@ -1999,7 +2256,7 @@
     "method": "getCatalog",
     "decorators": [
       "Get('catalog')",
-      "ApiOperation({ summary: 'Etiquetas de catálogo inventario' })"
+      "ApiOperation({\n    summary:\n      'Etiquetas: tipos, motivos, tabla 12, tabla 5, métodos y contrapartidas',\n  })"
     ]
   },
   {
@@ -2015,7 +2272,12 @@
     "decorators": [
       "Get('items')",
       "ApiOperation({ summary: 'Listar ítems de inventario' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'search', required: false })",
+      "ApiQuery({ name: 'accountId', required: false })",
+      "ApiQuery({ name: 'activeOnly', required: false, type: Boolean })",
+      "ApiQuery({\n    name: 'stockStatus',\n    required: false,\n    enum: ['OUT', 'LOW', 'OK'],\n    description: 'OUT sin stock · LOW bajo mínimo · OK con stock',\n  })"
     ]
   },
   {
@@ -2062,7 +2324,7 @@
     "method": "updateItem",
     "decorators": [
       "Patch('items/:id')",
-      "ApiOperation({ summary: 'Actualizar ítem' })",
+      "ApiOperation({\n    summary:\n      'Actualizar ítem (método de costeo y cuenta bloqueados si hay movimientos)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2079,7 +2341,15 @@
     "decorators": [
       "Get('movements')",
       "ApiOperation({ summary: 'Listar movimientos de inventario' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'itemId', required: false })",
+      "ApiQuery({ name: 'movementType', required: false })",
+      "ApiQuery({ name: 'reason', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })"
     ]
   },
   {
@@ -2094,7 +2364,23 @@
     "method": "createMovement",
     "decorators": [
       "Post('movements')",
-      "ApiOperation({ summary: 'Registrar movimiento con asiento automático' })",
+      "ApiOperation({\n    summary:\n      'Registrar movimiento (fecha en periodo abierto, orden cronológico) con asiento PCGE automático',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadInventoryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Inventario permanente')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-inventory')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "annulMovement",
+    "decorators": [
+      "Post('movements/:id/annul')",
+      "ApiOperation({\n    summary:\n      'Anular el último movimiento vigente del ítem y revertir su asiento (kárdex y diario quedan sincronizados)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2110,8 +2396,11 @@
     "method": "getKardex",
     "decorators": [
       "Get('items/:id/kardex')",
-      "ApiOperation({ summary: 'Kardex valorizado del ítem' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({\n    summary: 'Kárdex valorizado del ítem con saldo inicial y final',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })"
     ]
   },
   {
@@ -2126,8 +2415,66 @@
     "method": "getValuedBalance",
     "decorators": [
       "Get('valued-balance')",
-      "ApiOperation({ summary: 'Saldo valorizado de inventario' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({\n    summary:\n      'Inventario valorizado al cierre del periodo, con cuadre contra las cuentas 20–28',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'asOf', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadInventoryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Inventario permanente')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-inventory')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "exportValuedBalance",
+    "decorators": [
+      "Get('valued-balance/export/excel')",
+      "ApiOperation({ summary: 'Exportar inventario valorizado a Excel' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'asOf', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadInventoryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Inventario permanente')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-inventory')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "getFormat131",
+    "decorators": [
+      "Get('format-13-1')",
+      "ApiOperation({\n    summary:\n      'Registro de inventario permanente valorizado (formato 13.1) del periodo',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: true })",
+      "ApiQuery({ name: 'itemId', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadInventoryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Inventario permanente')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-inventory')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "exportFormat131",
+    "decorators": [
+      "Get('format-13-1/export/excel')",
+      "ApiOperation({ summary: 'Exportar el formato 13.1 a Excel' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: true })",
+      "ApiQuery({ name: 'itemId', required: false })"
     ]
   },
   {
@@ -2146,6 +2493,7 @@
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'periodId', required: false })",
       "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'entryKind', required: false })",
       "ApiQuery({ name: 'dateFrom', required: false })",
       "ApiQuery({ name: 'dateTo', required: false })",
       "ApiQuery({ name: 'accountId', required: false })",
@@ -2230,7 +2578,7 @@
     "method": "post",
     "decorators": [
       "Post(':id/post')",
-      "ApiOperation({ summary: 'Publicar asiento (partida doble validada)' })",
+      "ApiOperation({\n    summary:\n      'Publicar asiento (partida doble validada; asigna el número correlativo)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2246,7 +2594,7 @@
     "method": "reverse",
     "decorators": [
       "Post(':id/reverse')",
-      "ApiOperation({ summary: 'Reversar asiento publicado' })",
+      "ApiOperation({\n    summary:\n      'Reversar asiento publicado con fecha propia (no aplica a asientos de documentos ni de cierre)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2263,6 +2611,39 @@
     "decorators": [
       "Get()",
       "ApiOperation({\n    summary: 'Listar entidades legales (RUC) del módulo contable',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({\n    name: 'includeInactive',\n    required: false,\n    description: 'true para incluir las empresas desactivadas',\n  })"
+    ]
+  },
+  {
+    "controller": "ContabilidadLegalEntitiesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Entidades legales')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-legal-entities')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "create",
+    "decorators": [
+      "Post()",
+      "ApiOperation({\n    summary: 'Registrar una empresa (RUC validado con dígito verificador)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadLegalEntitiesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Entidades legales')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-legal-entities')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "update",
+    "decorators": [
+      "Patch(':id')",
+      "ApiOperation({\n    summary:\n      'Actualizar una empresa (RUC, domicilio, ubigeo, principal, activa)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2278,7 +2659,7 @@
     "method": "listPeriods",
     "decorators": [
       "Get('contabilidad-periods')",
-      "ApiOperation({\n    summary: 'Listar periodos del año (crea los 12 meses si faltan)',\n  })",
+      "ApiOperation({\n    summary:\n      'Listar periodos del año (solo lectura; crear con POST contabilidad-periods/year)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'year', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })"
@@ -2293,10 +2674,26 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "createYearPeriods",
+    "decorators": [
+      "Post('contabilidad-periods/year')",
+      "ApiOperation({ summary: 'Crear los 12 periodos de un año (los que falten)' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPeriodsController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Periodos y centros de costo')",
+      "RequiresApplication('contabilidad')",
+      "Controller()",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "setPeriodStatus",
     "decorators": [
       "Patch('contabilidad-periods/:id/status')",
-      "ApiOperation({ summary: 'Abrir o cerrar periodo contable' })",
+      "ApiOperation({\n    summary:\n      'Cerrar o reabrir periodo (aplica el checklist de cierre; reabrir exige motivo)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2330,6 +2727,22 @@
     "decorators": [
       "Post('contabilidad-cost-centers')",
       "ApiOperation({ summary: 'Crear centro de costo' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPeriodsController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Periodos y centros de costo')",
+      "RequiresApplication('contabilidad')",
+      "Controller()",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "createDefaultCostCenters",
+    "decorators": [
+      "Post('contabilidad-cost-centers/defaults')",
+      "ApiOperation({\n    summary: 'Crear los centros de costo por defecto (si no hay ninguno)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2440,6 +2853,40 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "getSalesRegister",
+    "decorators": [
+      "Get('consulta/registro-ventas')",
+      "ApiOperation({\n    summary:\n      'Registro de ventas del periodo (comprobantes, notas de crédito y débito)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: true })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPleController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — PLE / Libros electrónicos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-ple')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "getPurchaseRegister",
+    "decorators": [
+      "Get('consulta/registro-compras')",
+      "ApiOperation({\n    summary:\n      'Registro de compras del periodo (comprobantes, notas de crédito y débito)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: true })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPleController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — PLE / Libros electrónicos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-ple')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "generateBooks",
     "decorators": [
       "Post(':periodId/generate')",
@@ -2462,6 +2909,58 @@
       "ApiOperation({\n    summary: 'Generar y descargar ZIP con todos los libros del periodo',\n  })",
       "ApiProduces('application/zip')",
       "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPleController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — PLE / Libros electrónicos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-ple')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "generateSireFile",
+    "decorators": [
+      "Post(':periodId/sire/:book/generate')",
+      "ApiOperation({\n    summary:\n      'SIRE: generar archivo de reemplazo (02) o ajuste posterior (03) del RVIE / RCE',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPleController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — PLE / Libros electrónicos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-ple')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "downloadSireFile",
+    "decorators": [
+      "Post(':periodId/sire/:book/download')",
+      "ApiOperation({\n    summary:\n      'SIRE: descargar el archivo TXT de reemplazo / ajuste (nombre de 35 caracteres)',\n  })",
+      "ApiProduces('text/plain')",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPleController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — PLE / Libros electrónicos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-ple')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "compareSireProposal",
+    "decorators": [
+      "Post(':periodId/sire/:book/compare')",
+      "ApiOperation({\n    summary:\n      'SIRE: comparar la propuesta descargada de SUNAT (TXT o ZIP) con los registros del periodo',\n  })",
+      "ApiConsumes('multipart/form-data')",
+      "ApiBody({\n    schema: {\n      type: 'object',\n      properties: { file: { type: 'string', format: 'binary' } },\n    },\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "UseInterceptors(\n    FileInterceptor('file', { limits: { fileSize: 20 * 1024 * 1024 } }),\n  )"
     ]
   },
   {
@@ -2622,7 +3121,12 @@
     "decorators": [
       "Get('credit-notes')",
       "ApiOperation({ summary: 'Listar notas de crédito de compra' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'supplierId', required: false })",
+      "ApiQuery({ name: 'invoiceId', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'search', required: false })"
     ]
   },
   {
@@ -2650,11 +3154,32 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "cancelCreditNote",
+    "decorators": [
+      "Post('credit-notes/:id/cancel')",
+      "ApiOperation({\n    summary:\n      'Anular nota de crédito de compra (revierte asiento y restituye saldo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPurchasesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Compras')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-purchases')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "listDebitNotes",
     "decorators": [
       "Get('debit-notes')",
       "ApiOperation({ summary: 'Listar notas de débito de compra' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'supplierId', required: false })",
+      "ApiQuery({ name: 'invoiceId', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'search', required: false })"
     ]
   },
   {
@@ -2682,10 +3207,42 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "cancelDebitNote",
+    "decorators": [
+      "Post('debit-notes/:id/cancel')",
+      "ApiOperation({\n    summary:\n      'Anular nota de débito de compra (revierte asiento y restituye saldo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPurchasesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Compras')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-purchases')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "listPayments",
     "decorators": [
       "Get('payments')",
       "ApiOperation({ summary: 'Listar pagos a proveedores' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadPurchasesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Compras')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-purchases')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelPayment",
+    "decorators": [
+      "Post('payments/:id/cancel')",
+      "ApiOperation({\n    summary: 'Anular pago (revierte asiento y movimiento, restituye saldo)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -2717,9 +3274,32 @@
     "method": "getDashboard",
     "decorators": [
       "Get('dashboard')",
-      "ApiOperation({ summary: 'KPIs del periodo para dashboard' })",
+      "ApiOperation({\n    summary:\n      'KPIs del inicio con la selección común de reportes (periodo/acumulado/rango, comparativo y empresa)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })"
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadReportsController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Reportes')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-reports')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "getMonthlyResults",
+    "decorators": [
+      "Get('monthly-results')",
+      "ApiOperation({\n    summary:\n      'Ingresos, gastos y resultado de cada mes del año (serie para gráficos)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'year', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })"
     ]
   },
   {
@@ -2734,9 +3314,13 @@
     "method": "getTrialBalance",
     "decorators": [
       "Get('trial-balance')",
-      "ApiOperation({ summary: 'Balance de comprobación del periodo' })",
+      "ApiOperation({\n    summary:\n      'Balance de comprobación (saldo inicial, debe, haber y saldo); con centro de costo es analítico',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
       "ApiQuery({ name: 'costCenterId', required: false })"
     ]
   },
@@ -2752,9 +3336,14 @@
     "method": "getFinancialAnalysis",
     "decorators": [
       "Get('financial-analysis')",
-      "ApiOperation({ summary: 'Ratios y análisis financiero' })",
+      "ApiOperation({\n    summary:\n      'Ratios financieros (liquidez, endeudamiento, rotaciones, márgenes, ROA, ROE) con comparativo',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
-      "ApiQuery({ name: 'periodId', required: true })"
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'legalEntityId', required: false })",
+      "ApiQuery({ name: 'scope', required: false, enum: SCOPE_ENUM })",
+      "ApiQuery({ name: 'compare', required: false, enum: COMPARE_ENUM })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })"
     ]
   },
   {
@@ -2899,7 +3488,12 @@
     "decorators": [
       "Get('credit-notes')",
       "ApiOperation({ summary: 'Listar notas de crédito de venta' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'customerId', required: false })",
+      "ApiQuery({ name: 'invoiceId', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'search', required: false })"
     ]
   },
   {
@@ -2927,11 +3521,32 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "cancelCreditNote",
+    "decorators": [
+      "Post('credit-notes/:id/cancel')",
+      "ApiOperation({\n    summary: 'Anular nota de crédito (revierte asiento y restituye saldo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadSalesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Ventas')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-sales')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "listDebitNotes",
     "decorators": [
       "Get('debit-notes')",
       "ApiOperation({ summary: 'Listar notas de débito de venta' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'customerId', required: false })",
+      "ApiQuery({ name: 'invoiceId', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'search', required: false })"
     ]
   },
   {
@@ -2959,10 +3574,42 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "cancelDebitNote",
+    "decorators": [
+      "Post('debit-notes/:id/cancel')",
+      "ApiOperation({\n    summary: 'Anular nota de débito (revierte asiento y restituye saldo)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadSalesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Ventas')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-sales')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "listCollections",
     "decorators": [
       "Get('collections')",
       "ApiOperation({ summary: 'Listar cobros de clientes' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadSalesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Ventas')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-sales')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelCollection",
+    "decorators": [
+      "Post('collections/:id/cancel')",
+      "ApiOperation({\n    summary: 'Anular cobro (revierte asiento y movimiento, restituye saldo)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -3011,7 +3658,8 @@
     "method": "saveCredentials",
     "decorators": [
       "Put('credentials')",
-      "ApiOperation({ summary: 'Guardar credenciales SOL (clave enmascarada)' })",
+      "RequiresAccessLevel('ADMIN')",
+      "ApiOperation({\n    summary: 'Guardar credenciales SOL (clave cifrada; solo administradores)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })",
       "ApiQuery({ name: 'legalEntityId', required: false })"
     ]
@@ -3144,10 +3792,27 @@
       "UseGuards(JwtAuthGuard)",
       "ApiBearerAuth('JWT-auth')"
     ],
+    "method": "getTaxParameters",
+    "decorators": [
+      "Get('tax-parameters')",
+      "ApiOperation({\n    summary:\n      'Parámetros tributarios vigentes a una fecha (UIT, IGV/IPM, régimen de renta)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'date', required: false, example: '2026-12-01' })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTaxesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tributos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-taxes')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
     "method": "getIgvSummary",
     "decorators": [
       "Get('igv-summary')",
-      "ApiOperation({ summary: 'Resumen IGV crédito vs débito del periodo' })",
+      "ApiOperation({\n    summary:\n      'Liquidación IGV del periodo (saldo a favor, percepciones/retenciones sufridas y practicadas)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -3179,8 +3844,9 @@
     "method": "listDetraccionRates",
     "decorators": [
       "Get('detraccion-rates')",
-      "ApiOperation({ summary: 'Tasas SPOT SUNAT configurables' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({ summary: 'Tasas SPOT SUNAT con vigencia' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'date', required: false, example: '2026-12-01' })"
     ]
   },
   {
@@ -3196,7 +3862,11 @@
     "decorators": [
       "Get('detracciones')",
       "ApiOperation({ summary: 'Listar detracciones SPOT' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'status', required: false })",
+      "ApiQuery({ name: 'salesInvoiceId', required: false })",
+      "ApiQuery({ name: 'purchaseInvoiceId', required: false })"
     ]
   },
   {
@@ -3243,8 +3913,13 @@
     "method": "listRetentions",
     "decorators": [
       "Get('retentions')",
-      "ApiOperation({ summary: 'Listar retenciones' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({\n    summary:\n      'Listar retenciones (por defecto vigentes; status=ALL incluye anuladas)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'retentionType', required: false })",
+      "ApiQuery({\n    name: 'status',\n    required: false,\n    enum: ['ACTIVE', 'CANCELLED', 'ALL'],\n  })",
+      "ApiQuery({ name: 'salesInvoiceId', required: false })",
+      "ApiQuery({ name: 'purchaseInvoiceId', required: false })"
     ]
   },
   {
@@ -3275,8 +3950,12 @@
     "method": "listPerceptions",
     "decorators": [
       "Get('perceptions')",
-      "ApiOperation({ summary: 'Listar percepciones' })",
-      "ApiQuery({ name: 'applicationSlug', required: false })"
+      "ApiOperation({\n    summary:\n      'Listar percepciones (por defecto vigentes; status=ALL incluye anuladas)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({\n    name: 'status',\n    required: false,\n    enum: ['ACTIVE', 'CANCELLED', 'ALL'],\n  })",
+      "ApiQuery({ name: 'salesInvoiceId', required: false })",
+      "ApiQuery({ name: 'purchaseInvoiceId', required: false })"
     ]
   },
   {
@@ -3292,6 +3971,54 @@
     "decorators": [
       "Post('perceptions')",
       "ApiOperation({\n    summary: 'Registrar percepción con cobro tesorería (10xx / 4011)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTaxesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tributos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-taxes')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelDetraccion",
+    "decorators": [
+      "Post('detracciones/:id/cancel')",
+      "ApiOperation({\n    summary:\n      'Anular detracción (revierte asiento o depósito y restituye el saldo del comprobante)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTaxesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tributos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-taxes')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelRetention",
+    "decorators": [
+      "Post('retentions/:id/cancel')",
+      "ApiOperation({\n    summary:\n      'Anular retención (revierte asiento y restituye el saldo del comprobante)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTaxesController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tributos')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-taxes')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelPerception",
+    "decorators": [
+      "Post('perceptions/:id/cancel')",
+      "ApiOperation({\n    summary:\n      'Anular percepción (revierte asiento y restituye el saldo del comprobante)',\n  })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },
@@ -3420,6 +4147,59 @@
     "decorators": [
       "Post('movements')",
       "ApiOperation({ summary: 'Registrar ingreso/egreso con asiento automático' })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTreasuryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tesorería')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-treasury')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelMovement",
+    "decorators": [
+      "Post('movements/:id/cancel')",
+      "ApiOperation({\n    summary: 'Anular movimiento manual (revierte su asiento)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTreasuryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tesorería')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-treasury')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "listTransfers",
+    "decorators": [
+      "Get('transfers')",
+      "ApiOperation({\n    summary:\n      'Listar transferencias (ambas patas, importes, diferencia de cambio y estado)',\n  })",
+      "ApiQuery({ name: 'applicationSlug', required: false })",
+      "ApiQuery({ name: 'periodId', required: false })",
+      "ApiQuery({ name: 'status', required: false, enum: ['ACTIVE', 'CANCELLED'] })",
+      "ApiQuery({ name: 'dateFrom', required: false })",
+      "ApiQuery({ name: 'dateTo', required: false })",
+      "ApiQuery({ name: 'search', required: false })"
+    ]
+  },
+  {
+    "controller": "ContabilidadTreasuryController",
+    "classDecorators": [
+      "ApiTags('Contabilidad — Tesorería')",
+      "RequiresApplication('contabilidad')",
+      "Controller('contabilidad-treasury')",
+      "UseGuards(JwtAuthGuard)",
+      "ApiBearerAuth('JWT-auth')"
+    ],
+    "method": "cancelTransfer",
+    "decorators": [
+      "Post('transfers/:transferGroupId/cancel')",
+      "ApiOperation({ summary: 'Anular transferencia (ambos movimientos)' })",
       "ApiQuery({ name: 'applicationSlug', required: false })"
     ]
   },

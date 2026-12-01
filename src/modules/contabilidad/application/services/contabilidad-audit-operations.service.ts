@@ -34,12 +34,16 @@ export class ContabilidadAuditOperationsService {
       applicationId,
       legalEntityId,
     );
-    const logs = await this.audit.list(applicationId, {
-      ...filters,
-      legalEntityId: resolvedEntityId,
-    });
+    const [page, users] = await Promise.all([
+      this.audit.list(applicationId, {
+        ...filters,
+        legalEntityId: resolvedEntityId,
+      }),
+      this.audit.listUsers(applicationId, resolvedEntityId),
+    ]);
     return {
-      logs,
+      ...page,
+      users,
       actionLabels: CONTABILIDAD_AUDIT_ACTION_LABELS,
       entityTypeLabels: CONTABILIDAD_AUDIT_ENTITY_TYPE_LABELS,
     };

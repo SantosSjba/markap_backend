@@ -7,16 +7,13 @@ import type {
   ListSunatDeclarationsFilters,
   UpsertSolCredentialsInput,
 } from '../../../domain/repositories/contabilidad-sol.repository';
-
-function maskPassword(value: string): string {
-  const t = value.trim();
-  if (t.length <= 2) return '****';
-  return `****${t.slice(-2)}`;
-}
-
-function encodePassword(value: string): string {
-  return Buffer.from(value.trim(), 'utf8').toString('base64');
-}
+import {
+  CONTABILIDAD_SECRET_MASK,
+  decryptSecret,
+  encryptSecret,
+  isEncryptedSecret,
+  requireSecretsKey,
+} from '../../security/contabilidad-secret-cipher';
 
 function mapCredentials(row: {
   id: string;
@@ -24,6 +21,7 @@ function mapCredentials(row: {
   solUser: string;
   solPasswordHint: string | null;
   solPasswordEnc: string | null;
+  secretReentryRequired: boolean;
   useSandbox: boolean;
   isActive: boolean;
   updatedAt: Date;
@@ -35,8 +33,9 @@ function mapCredentials(row: {
     legalEntityCode: row.legalEntity.code,
     legalEntityRuc: row.legalEntity.ruc,
     solUser: row.solUser,
-    solPasswordHint: row.solPasswordHint,
-    hasSolPassword: Boolean(row.solPasswordEnc),
+    solPasswordHint: row.solPasswordEnc ? CONTABILIDAD_SECRET_MASK : null,
+    hasSolPassword: isEncryptedSecret(row.solPasswordEnc),
+    secretReentryRequired: row.secretReentryRequired,
     useSandbox: row.useSandbox,
     isActive: row.isActive,
     updatedAt: row.updatedAt.toISOString(),
@@ -112,10 +111,19 @@ export class ContabilidadSolPrismaRepository implements ContabilidadSolRepositor
       input.solPassword !== undefined
         ? input.solPassword?.trim()
           ? {
-              solPasswordHint: maskPassword(input.solPassword),
-              solPasswordEnc: encodePassword(input.solPassword),
+              solPasswordHint: CONTABILIDAD_SECRET_MASK,
+              // Sin CONTABILIDAD_SECRETS_KEY no se guarda (error 422 en español).
+              solPasswordEnc: encryptSecret(
+                input.solPassword.trim(),
+                requireSecretsKey(),
+              ),
+              secretReentryRequired: false,
             }
-          : { solPasswordHint: null, solPasswordEnc: null }
+          : {
+              solPasswordHint: null,
+              solPasswordEnc: null,
+              secretReentryRequired: false,
+            }
         : {};
 
     const row = existing
@@ -142,6 +150,18 @@ export class ContabilidadSolPrismaRepository implements ContabilidadSolRepositor
         });
 
     return mapCredentials(row);
+  }
+
+  async readSolPassword(
+    applicationId: string,
+    legalEntityId: string,
+  ): Promise<string | null> {
+    const row = await this.prisma.contabilidadSolCredentials.findFirst({
+      where: { applicationId, legalEntityId },
+      select: { solPasswordEnc: true },
+    });
+    if (!row?.solPasswordEnc) return null;
+    return decryptSecret(row.solPasswordEnc, requireSecretsKey());
   }
 
   async listDeclarations(

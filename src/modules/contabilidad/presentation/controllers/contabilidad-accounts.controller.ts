@@ -38,7 +38,8 @@ export class ContabilidadAccountsController {
 
   @Get('tree')
   @ApiOperation({
-    summary: 'Plan de cuentas PCGE en árbol (con seed automático)',
+    summary:
+      'Plan de cuentas PCGE en árbol (la primera vez siembra el PCGE 2019)',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'search', required: false })
@@ -67,9 +68,14 @@ export class ContabilidadAccountsController {
   })
   importPcge(
     @Query('applicationSlug') applicationSlug: string | undefined,
+    @Req() req: AuthenticatedRequest,
     @Query('classes') classes?: string,
   ) {
-    return this.accounts.importPcge(applicationSlug, classes);
+    return this.accounts.importPcge(
+      applicationSlug,
+      classes,
+      req?.user?.sub ?? null,
+    );
   }
 
   @Get(':id')
@@ -83,7 +89,10 @@ export class ContabilidadAccountsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Crear cuenta bajo una cuenta título' })
+  @ApiOperation({
+    summary:
+      'Crear subcuenta (código = padre + un dígito; el tipo se hereda del padre)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   create(
     @Query('applicationSlug') applicationSlug: string | undefined,
@@ -94,7 +103,10 @@ export class ContabilidadAccountsController {
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Actualizar cuenta' })
+  @ApiOperation({
+    summary:
+      'Actualizar cuenta (código, tipo y movimiento bloqueados si tiene asientos)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   update(
     @Query('applicationSlug') applicationSlug: string | undefined,

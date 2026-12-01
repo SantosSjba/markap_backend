@@ -1,18 +1,26 @@
+import { parseDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
-import { accountBalanceFromTotals } from '../../../domain/constants/contabilidad-financial.defaults';
-import { CONTABILIDAD_JOURNAL_STATUS } from '../../../domain/constants/contabilidad-journal.defaults';
+import { CONTABILIDAD_DOCUMENT_STATUS } from '../../../domain/constants/contabilidad-documents.defaults';
+import {
+  CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES,
+  CONTABILIDAD_JOURNAL_STATUS,
+} from '../../../domain/constants/contabilidad-journal.defaults';
 import {
   CONTABILIDAD_TREASURY_MOVEMENT_TYPE,
   CONTABILIDAD_TREASURY_MOVEMENT_TYPE_LABELS,
   CONTABILIDAD_TREASURY_SOURCE_TYPE,
 } from '../../../domain/constants/contabilidad-treasury.defaults';
-import type { ContabilidadFinancialRepository } from '../../../domain/repositories/contabilidad-financial.repository';
+import type {
+  ContabilidadFinancialRepository,
+  FinancialAnalysisDto,
+  FinancialReportQuery,
+} from '../../../domain/repositories/contabilidad-financial.repository';
 import type {
   CashFlowTreasuryDto,
   ContabilidadDashboardActivityDto,
   ContabilidadDashboardDto,
+  ContabilidadDashboardKpiDto,
   ContabilidadReportsRepository,
-  FinancialAnalysisDto,
   TrialBalanceDto,
 } from '../../../domain/repositories/contabilidad-reports.repository';
 import type { ContabilidadTaxesRepository } from '../../../domain/repositories/contabilidad-taxes.repository';
@@ -28,103 +36,205 @@ export class ContabilidadReportsPrismaRepository implements ContabilidadReportsR
     private readonly taxes: ContabilidadTaxesRepository,
   ) {}
 
+  /**
+   * KPIs del inicio con la misma selección que los estados financieros
+   * (periodo / acumulado / rango, comparativo y empresa): resultados de la
+   * ventana y del año, y saldos al cierre de la ventana.
+   */
   async getDashboard(
     applicationId: string,
-    periodId: string,
-    igvPercent: number,
+    query: FinancialReportQuery,
   ): Promise<ContabilidadDashboardDto> {
-    const period = await this.requirePeriod(applicationId, periodId);
-    const [incomeStmt, balanceSheet, igv, entryCounts, treasury] =
-      await Promise.all([
-        this.financial.getIncomeStatement(applicationId, periodId),
-        this.financial.getBalanceSheet(applicationId, periodId),
-        this.taxes.getIgvSummary(applicationId, periodId, igvPercent),
-        this.entryCounts(applicationId, periodId),
-        this.treasuryNet(applicationId, periodId),
-      ]);
-
-    const balances = await this.aggregatePeriodBalances(
+    const selection = await this.financial.resolveSelection(
       applicationId,
-      periodId,
+      query,
     );
-    const cxc = this.sumByCodePrefix(balances, '104');
-    const cxp = this.sumByCodePrefix(balances, '42');
-    const liquidityAssets = this.sumByCodePrefix(balances, '10');
-    const liquidityLiab = this.sumByCodePrefix(balances, '42');
-    const liquidity =
-      liquidityLiab > 0
-        ? roundPenAmount(liquidityAssets / liquidityLiab)
-        : liquidityAssets > 0
-          ? 99
-          : 0;
+    const { current, prior } = selection;
+    const ytdFrom = `${current.dateTo.slice(0, 4)}-01-01`;
+    const priorYtdFrom = prior ? `${prior.dateTo.slice(0, 4)}-01-01` : null;
+    const entityQuery = { legalEntityId: selection.legalEntityId };
+    const igvPeriodId =
+      selection.scope === 'PERIOD' ? selection.periodId : null;
 
-    const kpis = [
-      {
-        key: 'posted_entries',
-        label: 'Asientos publicados',
-        value: String(entryCounts.posted),
-        format: 'number' as const,
-        hint: entryCounts.draft > 0 ? `${entryCounts.draft} en borrador` : null,
-      },
+    const [
+      windowIs,
+      ytdIs,
+      balances,
+      priorBalances,
+      igv,
+      entryCounts,
+      recentActivity,
+    ] = await Promise.all([
+      this.financial.incomeStatement(applicationId, {
+        ...query,
+        ...entityQuery,
+      }),
+      this.financial.incomeStatement(applicationId, {
+        scope: 'RANGE',
+        compare: 'NONE',
+        ...entityQuery,
+        dateFrom: ytdFrom,
+        dateTo: current.dateTo,
+      }),
+      this.financial.keyBalances(
+        applicationId,
+        selection.legalEntityId,
+        current.dateTo,
+      ),
+      prior
+        ? this.financial.keyBalances(
+            applicationId,
+            selection.legalEntityId,
+            prior.dateTo,
+          )
+        : Promise.resolve(null),
+      // La liquidación de IGV es mensual: solo con alcance de un periodo.
+      igvPeriodId
+        ? this.taxes
+            .getIgvSummary(applicationId, igvPeriodId, 0)
+            .catch(() => null)
+        : Promise.resolve(null),
+      this.entryCounts(
+        applicationId,
+        selection.legalEntityId,
+        current.dateFrom,
+        current.dateTo,
+      ),
+      this.recentActivity(
+        applicationId,
+        selection.legalEntityId,
+        current.dateFrom,
+        current.dateTo,
+      ),
+    ]);
+    const priorYtdIs =
+      prior && priorYtdFrom
+        ? await this.financial.incomeStatement(applicationId, {
+            scope: 'RANGE',
+            compare: 'NONE',
+            ...entityQuery,
+            dateFrom: priorYtdFrom,
+            dateTo: prior.dateTo,
+          })
+        : null;
+
+    const ratio = (b: typeof balances | null) =>
+      b && b.currentLiabilities > 0.005
+        ? roundPenAmount(b.currentAssets / b.currentLiabilities)
+        : null;
+    const currentRatio = ratio(balances);
+    const priorRatio = ratio(priorBalances);
+    const money = (n: number | null | undefined) =>
+      n == null ? null : formatPenAmount(n);
+
+    const kpis: ContabilidadDashboardKpiDto[] = [
       {
         key: 'net_income',
         label: 'Resultado del periodo',
-        value: incomeStmt.netIncome,
-        format: 'money' as const,
+        value: windowIs.netIncome,
+        priorValue: windowIs.priorNetIncome,
+        format: 'money',
+        hint: current.label,
       },
       {
-        key: 'liquidity',
-        label: 'Liquidez corriente',
-        value: liquidity >= 99 ? '—' : formatPenAmount(liquidity),
-        format: 'text' as const,
-        hint: 'Activo corriente (10) / Pasivo corriente (42)',
+        key: 'net_income_ytd',
+        label: 'Resultado acumulado del año',
+        value: ytdIs.netIncome,
+        priorValue: priorYtdIs?.netIncome ?? null,
+        format: 'money',
+        hint: ytdIs.selection.current.label,
+      },
+      {
+        key: 'cash_bank',
+        label: 'Caja y bancos',
+        value: formatPenAmount(balances.cash),
+        priorValue: money(priorBalances?.cash),
+        format: 'money',
+        hint: 'Saldo de la cuenta 10 al cierre',
       },
       {
         key: 'cxc',
         label: 'Cuentas por cobrar',
-        value: formatPenAmount(cxc),
-        format: 'money' as const,
+        value: formatPenAmount(balances.receivables),
+        priorValue: money(priorBalances?.receivables),
+        format: 'money',
+        hint: 'Saldo de las cuentas 12 y 13',
       },
       {
         key: 'cxp',
         label: 'Cuentas por pagar',
-        value: formatPenAmount(cxp),
-        format: 'money' as const,
+        value: formatPenAmount(balances.payables),
+        priorValue: money(priorBalances?.payables),
+        format: 'money',
+        hint: 'Saldo de las cuentas 42 y 43',
       },
       {
+        key: 'inventories',
+        label: 'Existencias',
+        value: formatPenAmount(balances.inventories),
+        priorValue: money(priorBalances?.inventories),
+        format: 'money',
+        hint: 'Saldo de las cuentas 20 a 29',
+      },
+      {
+        key: 'liquidity',
+        label: 'Liquidez corriente',
+        value: currentRatio != null ? currentRatio.toFixed(2) : '—',
+        priorValue: priorRatio != null ? priorRatio.toFixed(2) : null,
+        format: 'text',
+        hint: 'Activo corriente / Pasivo corriente',
+      },
+      {
+        // Resultado de la liquidación mensual (PDT 621), no el saldo contable de
+        // 40111/40112: por eso se rotula como «del periodo».
         key: 'igv_balance',
-        label: 'IGV por declarar',
-        value:
-          Number(igv.balanceToPay) > 0
+        label: 'IGV del periodo por pagar',
+        value: !igv
+          ? '—'
+          : Number(igv.balanceToPay) > 0
             ? igv.balanceToPay
             : Number(igv.balanceInFavor) > 0
               ? `-${igv.balanceInFavor}`
               : '0.00',
-        format: 'money' as const,
-        hint:
-          Number(igv.balanceInFavor) > 0 ? 'Saldo a favor' : 'Saldo a pagar',
-      },
-      {
-        key: 'cash_bank',
-        label: 'Caja y bancos (periodo)',
-        value: formatPenAmount(treasury.net),
-        format: 'money' as const,
-        hint: `In ${formatPenAmount(treasury.in)} · Out ${formatPenAmount(treasury.out)}`,
+        priorValue: null,
+        format: igv ? 'money' : 'text',
+        hint: !igvPeriodId
+          ? 'Disponible al elegir un periodo mensual'
+          : !igv
+            ? 'No se pudo calcular la liquidación del periodo'
+            : Number(igv.balanceInFavor) > 0
+              ? 'Saldo a favor: pasa al mes siguiente'
+              : 'Liquidación del mes (PDT 621)',
       },
       {
         key: 'total_assets',
         label: 'Total activo',
-        value: balanceSheet.assets.total,
-        format: 'money' as const,
+        value: formatPenAmount(balances.totalAssets),
+        priorValue: money(priorBalances?.totalAssets),
+        format: 'money',
+      },
+      {
+        key: 'posted_entries',
+        label: 'Asientos contabilizados',
+        value: String(entryCounts.posted),
+        priorValue: null,
+        format: 'number',
+        hint:
+          entryCounts.draft > 0
+            ? `${entryCounts.draft.toLocaleString('es-PE')} en borrador`
+            : null,
       },
     ];
 
-    const recentActivity = await this.recentActivity(applicationId, periodId);
-
     return {
-      periodId,
-      year: period.year,
-      month: period.month,
+      selection,
+      periodId: selection.periodId,
+      legalEntityId: selection.legalEntityId,
+      year: selection.year,
+      month: selection.month,
+      periodLabel: current.label,
+      asOf: current.dateTo,
+      priorAsOf: prior?.dateTo ?? null,
       kpis,
       recentActivity,
     };
@@ -132,176 +242,59 @@ export class ContabilidadReportsPrismaRepository implements ContabilidadReportsR
 
   async getTrialBalance(
     applicationId: string,
-    periodId: string,
+    query: FinancialReportQuery,
     costCenterId?: string | null,
   ): Promise<TrialBalanceDto> {
-    const period = await this.requirePeriod(applicationId, periodId);
-
-    const grouped = await this.prisma.contabilidadJournalEntryLine.groupBy({
-      by: ['accountId'],
-      where: {
-        journalEntry: {
-          applicationId,
-          periodId,
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-        },
-        ...(costCenterId ? { costCenterId } : {}),
-      },
-      _sum: { debit: true, credit: true },
-    });
-
-    const accountIds = grouped.map((g) => g.accountId);
-    const accounts = accountIds.length
-      ? await this.prisma.contabilidadAccount.findMany({
-          where: { applicationId, id: { in: accountIds } },
-          select: { id: true, code: true, name: true, accountType: true },
-        })
-      : [];
-    const accountMap = new Map(accounts.map((a) => [a.id, a]));
-
-    let totalDebit = 0;
-    let totalCredit = 0;
-    const lines = grouped
-      .map((g) => {
-        const acc = accountMap.get(g.accountId);
-        if (!acc) return null;
-        const d = Number(g._sum.debit ?? 0);
-        const c = Number(g._sum.credit ?? 0);
-        totalDebit += d;
-        totalCredit += c;
-        const balance = accountBalanceFromTotals(acc.accountType, d, c);
-        return {
-          accountId: acc.id,
-          accountCode: acc.code,
-          accountName: acc.name,
-          accountType: acc.accountType,
-          totalDebit: formatPenAmount(d),
-          totalCredit: formatPenAmount(c),
-          balance: formatPenAmount(balance),
-        };
-      })
-      .filter((l): l is NonNullable<typeof l> => l != null)
-      .sort((a, b) => a.accountCode.localeCompare(b.accountCode));
-
-    totalDebit = roundPenAmount(totalDebit);
-    totalCredit = roundPenAmount(totalCredit);
-
+    const selection = await this.financial.resolveSelection(
+      applicationId,
+      query,
+    );
+    let costCenterLabel: string | null = null;
+    if (costCenterId) {
+      const cc = await this.prisma.contabilidadCostCenter.findFirst({
+        where: { applicationId, id: costCenterId },
+        select: { code: true, name: true },
+      });
+      if (!cc) throw new Error('Centro de costo no encontrado.');
+      costCenterLabel = `${cc.code} — ${cc.name}`;
+    }
+    const tb = await this.financial.trialBalance(
+      applicationId,
+      selection.legalEntityId,
+      selection.current.dateFrom,
+      selection.current.dateTo,
+      costCenterId ?? null,
+    );
+    const isAnalytical = Boolean(costCenterId);
     return {
-      periodId,
-      year: period.year,
-      month: period.month,
-      lines,
-      totalDebit: formatPenAmount(totalDebit),
-      totalCredit: formatPenAmount(totalCredit),
-      isBalanced: Math.abs(totalDebit - totalCredit) < 0.01,
+      selection,
+      periodId: selection.periodId,
+      year: selection.year,
+      month: selection.month,
+      lines: tb.lines,
+      totalDebit: tb.totalDebit,
+      totalCredit: tb.totalCredit,
+      isBalanced: isAnalytical
+        ? null
+        : Math.abs(Number(tb.totalDebit) - Number(tb.totalCredit)) < 0.01,
+      isAnalytical,
+      costCenterId: costCenterId ?? null,
+      costCenterLabel,
     };
   }
 
-  async getFinancialAnalysis(
+  monthlyResults(
     applicationId: string,
-    periodId: string,
+    query: { legalEntityId?: string | null; year: number },
+  ) {
+    return this.financial.monthlyResults(applicationId, query);
+  }
+
+  getFinancialAnalysis(
+    applicationId: string,
+    query: FinancialReportQuery,
   ): Promise<FinancialAnalysisDto> {
-    const period = await this.requirePeriod(applicationId, periodId);
-    const priorId = await this.financial.findPriorPeriodId(
-      applicationId,
-      period.year,
-      period.month,
-    );
-
-    const [bg, er, priorBg, priorEr] = await Promise.all([
-      this.financial.getBalanceSheet(applicationId, periodId, priorId),
-      this.financial.getIncomeStatement(applicationId, periodId, priorId),
-      priorId
-        ? this.financial.getBalanceSheet(applicationId, priorId, null)
-        : null,
-      priorId
-        ? this.financial.getIncomeStatement(applicationId, priorId, null)
-        : null,
-    ]);
-
-    const assets = Number(bg.assets.total);
-    const liabilities = Number(bg.liabilities.total);
-    const equity = Number(bg.equity.total);
-    const income = Number(er.income.total);
-    const netIncome = Number(er.netIncome);
-
-    const priorAssets = priorBg ? Number(priorBg.assets.total) : null;
-    const priorLiab = priorBg ? Number(priorBg.liabilities.total) : null;
-    const priorEquity = priorBg ? Number(priorBg.equity.total) : null;
-    const priorIncome = priorEr ? Number(priorEr.income.total) : null;
-    const priorNet =
-      priorEr?.priorNetIncome != null ? Number(priorEr.netIncome) : null;
-
-    const ratio = (num: number, den: number) =>
-      den > 0 ? roundPenAmount(num / den) : null;
-    const pct = (num: number, den: number) =>
-      den > 0 ? roundPenAmount((num / den) * 100) : null;
-
-    const ratios = [
-      {
-        key: 'current_ratio',
-        label: 'Liquidez corriente',
-        value: ratio(assets, liabilities)?.toFixed(2) ?? null,
-        priorValue:
-          priorAssets != null && priorLiab != null
-            ? (ratio(priorAssets, priorLiab)?.toFixed(2) ?? null)
-            : null,
-        unit: 'ratio' as const,
-        description: 'Activo / Pasivo (aprox. acumulado)',
-      },
-      {
-        key: 'debt_ratio',
-        label: 'Endeudamiento',
-        value: pct(liabilities, assets)?.toFixed(2) ?? null,
-        priorValue:
-          priorAssets != null && priorLiab != null
-            ? (pct(priorLiab, priorAssets)?.toFixed(2) ?? null)
-            : null,
-        unit: 'percent' as const,
-        description: 'Pasivo / Activo × 100',
-      },
-      {
-        key: 'equity_ratio',
-        label: 'Patrimonio / Activo',
-        value: pct(equity, assets)?.toFixed(2) ?? null,
-        priorValue:
-          priorAssets != null && priorEquity != null
-            ? (pct(priorEquity, priorAssets)?.toFixed(2) ?? null)
-            : null,
-        unit: 'percent' as const,
-        description: 'Participación del patrimonio en el activo',
-      },
-      {
-        key: 'profit_margin',
-        label: 'Margen neto',
-        value: pct(netIncome, income)?.toFixed(2) ?? null,
-        priorValue:
-          priorNet != null && priorIncome != null
-            ? (pct(priorNet, priorIncome)?.toFixed(2) ?? null)
-            : null,
-        unit: 'percent' as const,
-        description: 'Utilidad neta / Ingresos del periodo',
-      },
-      {
-        key: 'roa',
-        label: 'ROA (aprox.)',
-        value: pct(netIncome, assets)?.toFixed(2) ?? null,
-        priorValue:
-          priorNet != null && priorAssets != null
-            ? (pct(priorNet, priorAssets)?.toFixed(2) ?? null)
-            : null,
-        unit: 'percent' as const,
-        description: 'Utilidad neta / Activo total',
-      },
-    ];
-
-    return {
-      periodId,
-      priorPeriodId: priorId,
-      year: period.year,
-      month: period.month,
-      ratios,
-    };
+    return this.financial.financialAnalysis(applicationId, query);
   }
 
   async getCashFlowTreasury(
@@ -310,7 +303,12 @@ export class ContabilidadReportsPrismaRepository implements ContabilidadReportsR
   ): Promise<CashFlowTreasuryDto> {
     const period = await this.requirePeriod(applicationId, periodId);
     const movements = await this.prisma.contabilidadTreasuryMovement.findMany({
-      where: { applicationId, periodId },
+      // Solo movimientos vigentes: los anulados ya tienen su asiento revertido.
+      where: {
+        applicationId,
+        periodId,
+        status: CONTABILIDAD_DOCUMENT_STATUS.ACTIVE,
+      },
       select: { movementType: true, sourceType: true, amount: true },
     });
 
@@ -374,112 +372,69 @@ export class ContabilidadReportsPrismaRepository implements ContabilidadReportsR
   private async requirePeriod(applicationId: string, periodId: string) {
     const period = await this.prisma.contabilidadPeriod.findFirst({
       where: { applicationId, id: periodId },
-      select: { year: true, month: true },
+      select: { year: true, month: true, legalEntityId: true },
     });
     if (!period) throw new Error('Periodo contable no encontrado.');
     return period;
   }
 
-  private async entryCounts(applicationId: string, periodId: string) {
+  private entryWindowWhere(
+    applicationId: string,
+    legalEntityId: string,
+    dateFrom: string,
+    dateTo: string,
+  ) {
+    return {
+      applicationId,
+      legalEntityId,
+      entryDate: {
+        gte: parseDateOnly(dateFrom),
+        lte: parseDateOnly(dateTo),
+      },
+    };
+  }
+
+  private async entryCounts(
+    applicationId: string,
+    legalEntityId: string,
+    dateFrom: string,
+    dateTo: string,
+  ) {
+    const where = this.entryWindowWhere(
+      applicationId,
+      legalEntityId,
+      dateFrom,
+      dateTo,
+    );
     const [posted, draft] = await Promise.all([
       this.prisma.contabilidadJournalEntry.count({
         where: {
-          applicationId,
-          periodId,
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+          ...where,
+          status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
         },
       }),
       this.prisma.contabilidadJournalEntry.count({
-        where: {
-          applicationId,
-          periodId,
-          status: CONTABILIDAD_JOURNAL_STATUS.DRAFT,
-        },
+        where: { ...where, status: CONTABILIDAD_JOURNAL_STATUS.DRAFT },
       }),
     ]);
     return { posted, draft };
   }
 
-  private async treasuryNet(applicationId: string, periodId: string) {
-    const rows = await this.prisma.contabilidadTreasuryMovement.groupBy({
-      by: ['movementType'],
-      where: { applicationId, periodId },
-      _sum: { amount: true },
-    });
-    let inAmt = 0;
-    let outAmt = 0;
-    for (const r of rows) {
-      const amt = Number(r._sum.amount ?? 0);
-      if (
-        r.movementType === CONTABILIDAD_TREASURY_MOVEMENT_TYPE.IN ||
-        r.movementType === CONTABILIDAD_TREASURY_MOVEMENT_TYPE.TRANSFER_IN
-      ) {
-        inAmt += amt;
-      } else {
-        outAmt += amt;
-      }
-    }
-    return {
-      in: roundPenAmount(inAmt),
-      out: roundPenAmount(outAmt),
-      net: roundPenAmount(inAmt - outAmt),
-    };
-  }
-
-  private async aggregatePeriodBalances(
-    applicationId: string,
-    periodId: string,
-  ) {
-    const grouped = await this.prisma.contabilidadJournalEntryLine.groupBy({
-      by: ['accountId'],
-      where: {
-        journalEntry: {
-          applicationId,
-          periodId,
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-        },
-      },
-      _sum: { debit: true, credit: true },
-    });
-    const accounts = await this.prisma.contabilidadAccount.findMany({
-      where: { applicationId, id: { in: grouped.map((g) => g.accountId) } },
-      select: { id: true, code: true, accountType: true },
-    });
-    const map = new Map(accounts.map((a) => [a.id, a]));
-    return grouped.map((g) => {
-      const acc = map.get(g.accountId)!;
-      return {
-        code: acc.code,
-        accountType: acc.accountType,
-        balance: accountBalanceFromTotals(
-          acc.accountType,
-          Number(g._sum.debit ?? 0),
-          Number(g._sum.credit ?? 0),
-        ),
-      };
-    });
-  }
-
-  private sumByCodePrefix(
-    rows: { code: string; balance: number }[],
-    prefix: string,
-  ): number {
-    return roundPenAmount(
-      rows
-        .filter((r) => r.code.startsWith(prefix))
-        .reduce((s, r) => s + r.balance, 0),
-    );
-  }
-
   private async recentActivity(
     applicationId: string,
-    periodId: string,
+    legalEntityId: string,
+    dateFrom: string,
+    dateTo: string,
   ): Promise<ContabilidadDashboardActivityDto[]> {
     const entries = await this.prisma.contabilidadJournalEntry.findMany({
       where: {
-        applicationId,
-        periodId,
-        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        ...this.entryWindowWhere(
+          applicationId,
+          legalEntityId,
+          dateFrom,
+          dateTo,
+        ),
+        status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
       },
       orderBy: { postedAt: 'desc' },
       take: 8,
@@ -494,8 +449,8 @@ export class ContabilidadReportsPrismaRepository implements ContabilidadReportsR
 
     return entries.map((e) => ({
       id: e.id,
-      title: 'Asiento publicado',
-      detail: `#${e.entryNumber} — ${e.description} (${formatPenAmount(Number(e.totalDebit))})`,
+      title: 'Asiento contabilizado',
+      detail: `N° ${e.entryNumber} — ${e.description} (S/ ${formatPenAmount(Number(e.totalDebit))})`,
       occurredAt: (e.postedAt ?? new Date()).toISOString(),
       tone: 'primary' as const,
     }));

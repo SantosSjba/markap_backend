@@ -9,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -17,7 +18,10 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
+import {
+  JwtAuthGuard,
+  type AuthenticatedRequest,
+} from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadExtensionsOperationsService } from '../../application/services/contabilidad-extensions-operations.service';
 import {
   CreateElectronicDocumentLogDto,
@@ -53,14 +57,62 @@ export class ContabilidadExtensionsController {
     });
   }
 
+  @Get('exchange-rates/resolve')
+  @ApiOperation({
+    summary:
+      'Tipo de cambio para una fecha (o el último publicado) según la naturaleza: compra para activos/ventas/cobranzas, venta para pasivos/compras/pagos/IGV',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'currencyCode', required: true })
+  @ApiQuery({ name: 'date', required: true })
+  @ApiQuery({ name: 'nature', required: false })
+  resolveExchangeRate(
+    @Query('applicationSlug') applicationSlug?: string,
+    @Query('currencyCode') currencyCode?: string,
+    @Query('date') date?: string,
+    @Query('nature') nature?: string,
+  ) {
+    return this.extensions.resolveExchangeRate(
+      applicationSlug,
+      currencyCode,
+      date,
+      nature,
+    );
+  }
+
   @Post('exchange-rates')
-  @ApiOperation({ summary: 'Crear o actualizar tipo de cambio' })
+  @ApiOperation({
+    summary: 'Crear o actualizar tipo de cambio (3 decimales; compra ≤ venta)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   upsertExchangeRate(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Body() body: UpsertExchangeRateDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.extensions.upsertExchangeRate(applicationSlug, body);
+    return this.extensions.upsertExchangeRate(
+      applicationSlug,
+      body,
+      req?.user?.sub ?? null,
+    );
+  }
+
+  @Delete('exchange-rates/:id')
+  @ApiOperation({
+    summary:
+      'Eliminar un tipo de cambio (auditado; los documentos conservan el tipo guardado)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  deleteExchangeRate(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.extensions.deleteExchangeRate(
+      applicationSlug,
+      id,
+      req?.user?.sub ?? null,
+    );
   }
 
   @Get('journal-templates')
@@ -86,8 +138,13 @@ export class ContabilidadExtensionsController {
   createJournalTemplate(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Body() body: CreateJournalTemplateDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.extensions.createJournalTemplate(applicationSlug, body);
+    return this.extensions.createJournalTemplate(
+      applicationSlug,
+      body,
+      req?.user?.sub ?? null,
+    );
   }
 
   @Patch('journal-templates/:id')
@@ -97,8 +154,14 @@ export class ContabilidadExtensionsController {
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
     @Body() body: UpdateJournalTemplateDto,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.extensions.updateJournalTemplate(applicationSlug, id, body);
+    return this.extensions.updateJournalTemplate(
+      applicationSlug,
+      id,
+      body,
+      req?.user?.sub ?? null,
+    );
   }
 
   @Delete('journal-templates/:id')
@@ -107,8 +170,13 @@ export class ContabilidadExtensionsController {
   deleteJournalTemplate(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.extensions.deleteJournalTemplate(applicationSlug, id);
+    return this.extensions.deleteJournalTemplate(
+      applicationSlug,
+      id,
+      req?.user?.sub ?? null,
+    );
   }
 
   @Post('journal-templates/:id/apply')
@@ -153,18 +221,30 @@ export class ContabilidadExtensionsController {
   }
 
   @Get('electronic-document-logs')
-  @ApiOperation({ summary: 'Listar trazabilidad CPE (sin OSE)' })
+  @ApiOperation({
+    summary:
+      'Listar trazabilidad CPE (estado, respuesta SUNAT, simulado, fecha de emisión y plazo de envío)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'documentKind', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'sourceType', required: false })
+  @ApiQuery({ name: 'sourceId', required: false })
   listElectronicDocumentLogs(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('documentKind') documentKind?: string,
     @Query('search') search?: string,
+    @Query('sourceType') sourceType?: string,
+    @Query('sourceId') sourceId?: string,
   ) {
     return this.extensions.listElectronicDocumentLogs(applicationSlug, {
-      periodId,
-      documentKind,
+      periodId: periodId || undefined,
+      documentKind: documentKind || undefined,
       search,
+      sourceType: sourceType || undefined,
+      sourceId: sourceId || undefined,
     });
   }
 

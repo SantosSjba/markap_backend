@@ -8,7 +8,15 @@ export interface ContabilidadPeriodDto {
   year: number;
   month: number;
   status: string;
+  /** Etiqueta del estado para mostrar (Abierto / Cerrado). */
+  statusLabel: string;
+  /** Nombre del periodo, p. ej. «Octubre 2026». */
   label: string;
+  closedAt: string | null;
+  closedBy: string | null;
+  reopenedAt: string | null;
+  reopenedBy: string | null;
+  reopenReason: string | null;
 }
 
 export interface ContabilidadCostCenterDto {
@@ -33,6 +41,7 @@ export interface UpdateContabilidadCostCenterInput {
 }
 
 export interface ContabilidadPeriodRepository {
+  /** Crea los 12 meses del año que falten (solo en operaciones explícitas). */
   ensureYearPeriods(
     applicationId: string,
     legalEntityId: string,
@@ -43,15 +52,18 @@ export interface ContabilidadPeriodRepository {
     legalEntityId: string,
     year: number,
   ): Promise<ContabilidadPeriodDto[]>;
+  /** Cantidad de periodos de la entidad (para detectar la configuración inicial). */
+  countPeriods(applicationId: string, legalEntityId: string): Promise<number>;
   findPeriodById(
     applicationId: string,
     id: string,
   ): Promise<ContabilidadPeriodDto | null>;
-  setPeriodStatus(
+  /** Periodo de una entidad que contiene la fecha (AAAA-MM-DD). */
+  findPeriodForDate(
     applicationId: string,
-    id: string,
-    status: string,
-  ): Promise<ContabilidadPeriodDto>;
+    legalEntityId: string,
+    date: string,
+  ): Promise<ContabilidadPeriodDto | null>;
   ensureDefaultCostCenters(applicationId: string): Promise<void>;
   listCostCenters(
     applicationId: string,

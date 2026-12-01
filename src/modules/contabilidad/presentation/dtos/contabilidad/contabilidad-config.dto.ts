@@ -42,6 +42,15 @@ export class UpdateContabilidadSettingsDto {
     isRetentionAgent: optionalValue(booleanInput),
     isPerceptionAgent: optionalValue(booleanInput),
     igvPercent: optionalValue(numericInput),
+    igvRateMode: optionalValue(
+      z.preprocess(
+        primitiveText,
+        z.string({ error: 'El campo «modo de tasa IGV» debe ser un texto.' }),
+      ),
+    ),
+    sireObligated: optionalValue(booleanInput),
+    previousYearIncome: optionalValue(numericInput),
+    incomeTaxCoefficient: optionalValue(numericInput),
     currencyCode: optionalValue(
       z.preprocess(
         primitiveText,
@@ -61,6 +70,14 @@ export class UpdateContabilidadSettingsDto {
   isPerceptionAgent?: boolean;
 
   igvPercent?: number;
+
+  igvRateMode?: string;
+
+  sireObligated?: boolean;
+
+  previousYearIncome?: number | null;
+
+  incomeTaxCoefficient?: number | null;
 
   currencyCode?: string;
 
@@ -134,4 +151,23 @@ export class UpdateCompanyProfileDto {
   department?: string;
 
   ubigeoCode?: string;
+}
+
+export class ContabilidadSetupDto {
+  static readonly isZodDto = true;
+  static readonly schema: z.ZodType = z.strictObject({
+    legalEntityId: optionalValue(
+      z
+        .preprocess(
+          primitiveText,
+          z.string({ error: 'El campo «empresa» debe ser un texto.' }),
+        )
+        .nullable(),
+    ),
+    year: optionalValue(numericInput.nullable()),
+  });
+
+  legalEntityId?: string | null;
+
+  year?: number | null;
 }

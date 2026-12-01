@@ -82,6 +82,9 @@ export class UpdateContabilidadJournalEntryDto implements UpdateContabilidadJour
         { error: 'El campo «líneas» debe ser una lista.' },
       ),
     ),
+    entryKind: optionalValue(
+      z.string({ error: 'El campo «clase de asiento» debe ser un texto.' }),
+    ),
   });
 
   entryDate?: string;
@@ -89,6 +92,8 @@ export class UpdateContabilidadJournalEntryDto implements UpdateContabilidadJour
   description?: string;
 
   lines?: ContabilidadJournalLineInput[];
+
+  entryKind?: string;
 }
 
 export class CreateContabilidadJournalEntryDto implements CreateContabilidadJournalEntryInput {
@@ -119,6 +124,9 @@ export class CreateContabilidadJournalEntryDto implements CreateContabilidadJour
         { error: 'El campo «líneas» debe ser una lista.' },
       )
       .refine(isProvided, { error: 'El campo «líneas» es obligatorio.' }),
+    entryKind: optionalValue(
+      z.string({ error: 'El campo «clase de asiento» debe ser un texto.' }),
+    ),
   });
 
   periodId!: string;
@@ -128,4 +136,20 @@ export class CreateContabilidadJournalEntryDto implements CreateContabilidadJour
   description!: string;
 
   lines!: ContabilidadJournalLineInput[];
+
+  entryKind?: string;
+}
+
+export class ReverseContabilidadJournalEntryDto {
+  static readonly isZodDto = true;
+  static readonly schema: z.ZodType = z.strictObject({
+    reversalDate: optionalValue(dateOnlyInput),
+    reason: optionalValue(
+      z.string({ error: 'El campo «motivo» debe ser un texto.' }),
+    ),
+  });
+
+  reversalDate?: string | null;
+
+  reason?: string | null;
 }

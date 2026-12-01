@@ -18,9 +18,12 @@ import {
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadClosingOperationsService } from '../../application/services/contabilidad-closing-operations.service';
-import { ClosePeriodDto } from '../dtos/contabilidad/contabilidad-closing.dto';
+import {
+  ClosePeriodDto,
+  ReopenPeriodDto,
+} from '../dtos/contabilidad/contabilidad-closing.dto';
 
-@ApiTags('Contabilidad — Cierre mensual')
+@ApiTags('Contabilidad — Cierre de periodos')
 @RequiresApplication('contabilidad')
 @Controller('contabilidad-closing')
 @UseGuards(JwtAuthGuard)
@@ -39,7 +42,10 @@ export class ContabilidadClosingController {
   }
 
   @Post(':periodId/close')
-  @ApiOperation({ summary: 'Cerrar periodo contable tras validar checklist' })
+  @ApiOperation({
+    summary:
+      'Cerrar periodo tras validar el checklist (diciembre: cierre del ejercicio y apertura)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   closePeriod(
     @Query('applicationSlug') applicationSlug: string | undefined,
@@ -48,8 +54,57 @@ export class ContabilidadClosingController {
     @Req() req: Request & { user?: { sub?: string } },
   ) {
     return this.closing.closePeriod(applicationSlug, periodId, {
-      postRegularization: body?.postRegularization,
+      revalueFx: body?.revalueFx === true,
       userId: req.user?.sub ?? null,
     });
+  }
+
+  @Post(':periodId/reopen')
+  @ApiOperation({
+    summary:
+      'Reabrir periodo con motivo (solo si no hay periodos posteriores cerrados)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  reopenPeriod(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('periodId') periodId: string,
+    @Body() body: ReopenPeriodDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.closing.reopenPeriod(
+      applicationSlug,
+      periodId,
+      body.reason,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Get(':periodId/fx-revaluation')
+  @ApiOperation({
+    summary: 'Calcular la diferencia de cambio al cierre (sin registrar)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  previewFxRevaluation(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('periodId') periodId: string,
+  ) {
+    return this.closing.previewFxRevaluation(applicationSlug, periodId);
+  }
+
+  @Post(':periodId/fx-revaluation')
+  @ApiOperation({
+    summary: 'Registrar el asiento de diferencia de cambio (676/776)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  postFxRevaluation(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('periodId') periodId: string,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.closing.postFxRevaluation(
+      applicationSlug,
+      periodId,
+      req.user?.sub ?? null,
+    );
   }
 }

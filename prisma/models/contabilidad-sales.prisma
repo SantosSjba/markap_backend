@@ -1,15 +1,18 @@
 /// Ventas contables: clientes, facturas/boletas, notas de crédito y cobros.
 
 model ContabilidadCustomer {
-  id            String  @id @default(uuid())
-  applicationId String  @map("application_id")
-  ruc           String
-  businessName  String  @map("business_name")
-  tradeName     String? @map("trade_name")
-  address       String?
-  email         String?
-  phone         String?
-  isActive      Boolean @default(true) @map("is_active")
+  id              String  @id @default(uuid())
+  applicationId   String  @map("application_id")
+  /// Tipo de documento de identidad (SUNAT tabla 2): 0 otros, 1 DNI, 4 CE, 6 RUC, 7 pasaporte.
+  identityDocType String  @default("6") @map("identity_doc_type")
+  /// Número del documento de identidad (RUC, DNI, CE…). Se conserva el nombre de columna.
+  ruc             String
+  businessName    String  @map("business_name")
+  tradeName       String? @map("trade_name")
+  address         String?
+  email           String?
+  phone           String?
+  isActive        Boolean @default(true) @map("is_active")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -41,17 +44,35 @@ model ContabilidadSalesInvoice {
   currencyCode       String    @default("PEN") @map("currency_code")
   exchangeRate       Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
   foreignTaxableBase Decimal?  @map("foreign_taxable_base") @db.Decimal(14, 2)
+  foreignIgvAmount   Decimal?  @map("foreign_igv_amount") @db.Decimal(14, 2)
+  foreignTotalAmount Decimal?  @map("foreign_total_amount") @db.Decimal(14, 2)
   incomeAccountId    String    @map("income_account_id")
   taxableBase        Decimal   @map("taxable_base") @db.Decimal(14, 2)
+  /// Tributo 1000 (IGV + IPM). La parte IPM está en ipmAmount.
   igvAmount          Decimal   @map("igv_amount") @db.Decimal(14, 2)
+  ipmAmount          Decimal   @default(0) @map("ipm_amount") @db.Decimal(14, 2)
+  /// Tasa total aplicada (IGV + IPM) a la fecha de emisión.
+  taxRatePercent     Decimal?  @map("tax_rate_percent") @db.Decimal(5, 2)
   totalAmount        Decimal   @map("total_amount") @db.Decimal(14, 2)
   collectedAmount    Decimal   @default(0) @map("collected_amount") @db.Decimal(14, 2)
+  /// Notas de crédito aplicadas (rebajan el saldo).
+  creditedAmount     Decimal   @default(0) @map("credited_amount") @db.Decimal(14, 2)
+  /// Notas de débito aplicadas (aumentan el saldo).
+  debitedAmount      Decimal   @default(0) @map("debited_amount") @db.Decimal(14, 2)
+  /// Retenciones de IGV sufridas (el cliente es agente).
+  retentionAmount    Decimal   @default(0) @map("retention_amount") @db.Decimal(14, 2)
+  /// Detracciones depositadas por el cliente en la cuenta del Banco de la Nación.
+  detraccionAmount   Decimal   @default(0) @map("detraccion_amount") @db.Decimal(14, 2)
+  /// Percepciones practicadas (la empresa es agente; aumentan el saldo).
+  perceptionAmount   Decimal   @default(0) @map("perception_amount") @db.Decimal(14, 2)
   status             String    @default("PENDING")
   electronicStatus   String    @default("NONE") @map("electronic_status")
   electronicLogId    String?   @unique @map("electronic_log_id")
   notes              String?
   journalEntryId     String?   @map("journal_entry_id")
   cancelledAt        DateTime? @map("cancelled_at")
+  cancelledBy        String?   @map("cancelled_by")
+  cancelReason       String?   @map("cancel_reason")
   createdBy          String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -67,6 +88,8 @@ model ContabilidadSalesInvoice {
   creditNotes   ContabilidadSalesCreditNote[]
   debitNotes    ContabilidadSalesDebitNote[]
   perceptions   ContabilidadPerception[]
+  retentions    ContabilidadRetention[]
+  detracciones  ContabilidadDetraccion[]
 
   updatedBy String? @map("updated_by")
 
@@ -81,21 +104,30 @@ model ContabilidadSalesInvoice {
 }
 
 model ContabilidadSalesCreditNote {
-  id             String   @id @default(uuid())
-  applicationId  String   @map("application_id")
-  customerId     String   @map("customer_id")
-  invoiceId      String?  @map("invoice_id")
-  periodId       String   @map("period_id")
-  series         String
-  number         String
-  issueDate      DateTime @map("issue_date") @db.Date
-  taxableBase    Decimal  @map("taxable_base") @db.Decimal(14, 2)
-  igvAmount      Decimal  @map("igv_amount") @db.Decimal(14, 2)
-  totalAmount    Decimal  @map("total_amount") @db.Decimal(14, 2)
-  reason         String?
-  status         String   @default("ACTIVE")
-  journalEntryId String?  @map("journal_entry_id")
-  createdBy      String?  @map("created_by")
+  id                 String    @id @default(uuid())
+  applicationId      String    @map("application_id")
+  customerId         String    @map("customer_id")
+  invoiceId          String?   @map("invoice_id")
+  periodId           String    @map("period_id")
+  series             String
+  number             String
+  issueDate          DateTime  @map("issue_date") @db.Date
+  /// Heredados del comprobante modificado.
+  taxAffectation     String    @default("TAXABLE") @map("tax_affectation")
+  currencyCode       String    @default("PEN") @map("currency_code")
+  exchangeRate       Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  foreignTotalAmount Decimal?  @map("foreign_total_amount") @db.Decimal(14, 2)
+  taxableBase        Decimal   @map("taxable_base") @db.Decimal(14, 2)
+  igvAmount          Decimal   @map("igv_amount") @db.Decimal(14, 2)
+  ipmAmount          Decimal   @default(0) @map("ipm_amount") @db.Decimal(14, 2)
+  totalAmount        Decimal   @map("total_amount") @db.Decimal(14, 2)
+  reason             String?
+  status             String    @default("ACTIVE")
+  journalEntryId     String?   @map("journal_entry_id")
+  cancelledAt        DateTime? @map("cancelled_at")
+  cancelledBy        String?   @map("cancelled_by")
+  cancelReason       String?   @map("cancel_reason")
+  createdBy          String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -115,21 +147,30 @@ model ContabilidadSalesCreditNote {
 }
 
 model ContabilidadSalesDebitNote {
-  id             String   @id @default(uuid())
-  applicationId  String   @map("application_id")
-  customerId     String   @map("customer_id")
-  invoiceId      String?  @map("invoice_id")
-  periodId       String   @map("period_id")
-  series         String
-  number         String
-  issueDate      DateTime @map("issue_date") @db.Date
-  taxableBase    Decimal  @map("taxable_base") @db.Decimal(14, 2)
-  igvAmount      Decimal  @map("igv_amount") @db.Decimal(14, 2)
-  totalAmount    Decimal  @map("total_amount") @db.Decimal(14, 2)
-  reason         String?
-  status         String   @default("ACTIVE")
-  journalEntryId String?  @map("journal_entry_id")
-  createdBy      String?  @map("created_by")
+  id                 String    @id @default(uuid())
+  applicationId      String    @map("application_id")
+  customerId         String    @map("customer_id")
+  invoiceId          String?   @map("invoice_id")
+  periodId           String    @map("period_id")
+  series             String
+  number             String
+  issueDate          DateTime  @map("issue_date") @db.Date
+  /// Heredados del comprobante modificado.
+  taxAffectation     String    @default("TAXABLE") @map("tax_affectation")
+  currencyCode       String    @default("PEN") @map("currency_code")
+  exchangeRate       Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  foreignTotalAmount Decimal?  @map("foreign_total_amount") @db.Decimal(14, 2)
+  taxableBase        Decimal   @map("taxable_base") @db.Decimal(14, 2)
+  igvAmount          Decimal   @map("igv_amount") @db.Decimal(14, 2)
+  ipmAmount          Decimal   @default(0) @map("ipm_amount") @db.Decimal(14, 2)
+  totalAmount        Decimal   @map("total_amount") @db.Decimal(14, 2)
+  reason             String?
+  status             String    @default("ACTIVE")
+  journalEntryId     String?   @map("journal_entry_id")
+  cancelledAt        DateTime? @map("cancelled_at")
+  cancelledBy        String?   @map("cancelled_by")
+  cancelReason       String?   @map("cancel_reason")
+  createdBy          String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -149,18 +190,34 @@ model ContabilidadSalesDebitNote {
 }
 
 model ContabilidadSalesCollection {
-  id                 String   @id @default(uuid())
-  applicationId      String   @map("application_id")
-  invoiceId          String   @map("invoice_id")
-  periodId           String   @map("period_id")
-  amount             Decimal  @db.Decimal(14, 2)
-  collectionDate     DateTime @map("collection_date") @db.Date
-  description        String
-  sourceType         String   @map("source_type")
-  cashBoxId          String?  @map("cash_box_id")
-  bankAccountId      String?  @map("bank_account_id")
-  treasuryMovementId String?  @map("treasury_movement_id")
-  createdBy          String?  @map("created_by")
+  id                   String    @id @default(uuid())
+  applicationId        String    @map("application_id")
+  invoiceId            String    @map("invoice_id")
+  periodId             String    @map("period_id")
+  /// Soles aplicados al comprobante (al TC del comprobante).
+  amount               Decimal   @db.Decimal(14, 2)
+  /// Moneda de la caja/cuenta que recibió el dinero.
+  currencyCode         String    @default("PEN") @map("currency_code")
+  /// Importe recibido en la moneda de la cuenta (si no es PEN).
+  foreignAmount        Decimal?  @map("foreign_amount") @db.Decimal(14, 2)
+  exchangeRate         Decimal?  @map("exchange_rate") @db.Decimal(12, 6)
+  /// Soles que ingresaron a caja/banco.
+  cashAmount           Decimal?  @map("cash_amount") @db.Decimal(14, 2)
+  /// Importe aplicado en la moneda del comprobante (si no es PEN).
+  appliedForeignAmount Decimal?  @map("applied_foreign_amount") @db.Decimal(14, 2)
+  /// Diferencia de cambio: + ganancia (776), − pérdida (676).
+  fxDifference         Decimal   @default(0) @map("fx_difference") @db.Decimal(14, 2)
+  collectionDate       DateTime  @map("collection_date") @db.Date
+  description          String
+  sourceType           String    @map("source_type")
+  cashBoxId            String?   @map("cash_box_id")
+  bankAccountId        String?   @map("bank_account_id")
+  treasuryMovementId   String?   @map("treasury_movement_id")
+  status               String    @default("ACTIVE")
+  cancelledAt          DateTime? @map("cancelled_at")
+  cancelledBy          String?   @map("cancelled_by")
+  cancelReason         String?   @map("cancel_reason")
+  createdBy            String?   @map("created_by")
 
   createdAt DateTime @default(now()) @map("created_at")
 

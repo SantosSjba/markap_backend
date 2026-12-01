@@ -1,3 +1,11 @@
+import type {
+  FinancialAnalysisDto,
+  FinancialReportQuery,
+  FinancialReportSelectionDto,
+  FinancialTrialBalanceLineDto,
+  MonthlyResultsDto,
+} from './contabilidad-financial.repository';
+
 export const CONTABILIDAD_REPORTS_REPOSITORY = Symbol(
   'ContabilidadReportsRepository',
 );
@@ -6,6 +14,8 @@ export interface ContabilidadDashboardKpiDto {
   key: string;
   label: string;
   value: string;
+  /** Valor de la ventana comparativa (null sin comparativo o si no aplica). */
+  priorValue?: string | null;
   format: 'money' | 'number' | 'percent' | 'text';
   hint?: string | null;
 }
@@ -19,49 +29,42 @@ export interface ContabilidadDashboardActivityDto {
 }
 
 export interface ContabilidadDashboardDto {
-  periodId: string;
+  selection: FinancialReportSelectionDto;
+  /** Periodo ancla (null con rango de fechas). */
+  periodId: string | null;
+  legalEntityId: string;
   year: number;
   month: number;
+  periodLabel: string;
+  /** Fecha de corte de los saldos (último día del periodo). */
+  asOf: string;
+  /** Fecha de corte del comparativo (null sin comparativo). */
+  priorAsOf: string | null;
   kpis: ContabilidadDashboardKpiDto[];
   recentActivity: ContabilidadDashboardActivityDto[];
 }
 
-export interface TrialBalanceLineDto {
-  accountId: string;
-  accountCode: string;
-  accountName: string;
-  accountType: string;
-  totalDebit: string;
-  totalCredit: string;
-  balance: string;
-}
+export type TrialBalanceLineDto = FinancialTrialBalanceLineDto;
 
 export interface TrialBalanceDto {
-  periodId: string;
+  selection: FinancialReportSelectionDto;
+  periodId: string | null;
   year: number;
   month: number;
   lines: TrialBalanceLineDto[];
   totalDebit: string;
   totalCredit: string;
-  isBalanced: boolean;
+  /** null cuando hay filtro por centro de costo (reporte analítico, no cuadra por definición). */
+  isBalanced: boolean | null;
+  isAnalytical: boolean;
+  costCenterId: string | null;
+  costCenterLabel: string | null;
 }
 
-export interface FinancialRatioDto {
-  key: string;
-  label: string;
-  value: string | null;
-  priorValue: string | null;
-  unit: 'ratio' | 'percent' | 'money';
-  description: string;
-}
-
-export interface FinancialAnalysisDto {
-  periodId: string;
-  priorPeriodId: string | null;
-  year: number;
-  month: number;
-  ratios: FinancialRatioDto[];
-}
+export type {
+  FinancialAnalysisDto,
+  FinancialRatioDto,
+} from './contabilidad-financial.repository';
 
 export interface CashFlowTreasuryRowDto {
   movementType: string;
@@ -88,17 +91,20 @@ export interface CashFlowTreasuryDto {
 export interface ContabilidadReportsRepository {
   getDashboard(
     applicationId: string,
-    periodId: string,
-    igvPercent: number,
+    query: FinancialReportQuery,
   ): Promise<ContabilidadDashboardDto>;
+  monthlyResults(
+    applicationId: string,
+    query: { legalEntityId?: string | null; year: number },
+  ): Promise<MonthlyResultsDto>;
   getTrialBalance(
     applicationId: string,
-    periodId: string,
+    query: FinancialReportQuery,
     costCenterId?: string | null,
   ): Promise<TrialBalanceDto>;
   getFinancialAnalysis(
     applicationId: string,
-    periodId: string,
+    query: FinancialReportQuery,
   ): Promise<FinancialAnalysisDto>;
   getCashFlowTreasury(
     applicationId: string,

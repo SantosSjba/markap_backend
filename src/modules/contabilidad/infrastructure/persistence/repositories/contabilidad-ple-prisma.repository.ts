@@ -3,12 +3,18 @@ import { formatDateOnly } from '../../../../../shared/domain/utils/peru-date.uti
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import { CONTABILIDAD_TAX_REGIMES } from '../../../domain/constants/contabilidad-config.defaults';
 import { accountBalanceFromTotals } from '../../../domain/constants/contabilidad-financial.defaults';
-import { CONTABILIDAD_JOURNAL_STATUS } from '../../../domain/constants/contabilidad-journal.defaults';
+import {
+  CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES,
+  CONTABILIDAD_JOURNAL_STATUS,
+} from '../../../domain/constants/contabilidad-journal.defaults';
+import { CONTABILIDAD_DOCUMENT_STATUS } from '../../../domain/constants/contabilidad-documents.defaults';
+import { CONTABILIDAD_INVENTORY_MOVEMENT_STATUS } from '../../../domain/constants/contabilidad-inventory.defaults';
 import { CONTABILIDAD_ACCOUNT_TYPES } from '../../../domain/constants/contabilidad-pcge.defaults';
 import {
+  CONTABILIDAD_PLE_BANK_CODES,
   CONTABILIDAD_PLE_BOOK_CODE,
   CONTABILIDAD_PLE_BOOKS,
-  CONTABILIDAD_PLE_MANDATORY_BY_TAX_REGIME,
+  CONTABILIDAD_PLE_STATUS,
   CONTABILIDAD_SUNAT_DOC_TYPE,
   isValidPleBookCode,
 } from '../../../domain/constants/contabilidad-ple.defaults';
@@ -16,13 +22,11 @@ import {
   CONTABILIDAD_PURCHASE_CREDIT_NOTE_STATUS,
   CONTABILIDAD_PURCHASE_DEBIT_NOTE_STATUS,
   CONTABILIDAD_PURCHASE_STATUS,
-  CONTABILIDAD_PURCHASE_TAX_AFFECTATION,
 } from '../../../domain/constants/contabilidad-purchases.defaults';
 import {
   CONTABILIDAD_SALES_CREDIT_NOTE_STATUS,
   CONTABILIDAD_SALES_DEBIT_NOTE_STATUS,
   CONTABILIDAD_SALES_STATUS,
-  CONTABILIDAD_SALES_TAX_AFFECTATION,
 } from '../../../domain/constants/contabilidad-sales.defaults';
 import { CONTABILIDAD_TREASURY_MOVEMENT_TYPE } from '../../../domain/constants/contabilidad-treasury.defaults';
 import type {
@@ -31,34 +35,182 @@ import type {
   ContabilidadPleGeneratedFile,
   ContabilidadPleGenerateResult,
   ContabilidadPleMandatoryProfileDto,
+  ContabilidadPleMandatoryProfileInput,
   ContabilidadPleRepository,
   ContabilidadPleValidationIssue,
+  ContabilidadRegisterDto,
+  ContabilidadRegisterKind,
+  ContabilidadSireBook,
+  ContabilidadSireComparisonDto,
 } from '../../../domain/repositories/contabilidad-ple.repository';
+import {
+  buildFormat131Lines,
+  type Format131Line,
+  type Format131MovementInput,
+  toFormat131Movement,
+} from '../../../domain/utils/contabilidad-inventory-costing.util';
 import { roundPenAmount } from '../../../domain/utils/contabilidad-journal-amounts';
 import {
+  buildPleFileContent,
+  formatPleLine,
+  PLE_LAYOUTS,
+  pleClosingPeriod,
   pleFileName,
-  pleFormatAmount,
-  pleFormatDate,
-  pleHeaderLine,
-  pleJoin,
-} from '../../../domain/utils/contabilidad-ple-format.util';
+  pleMandatoryBooks,
+  plePeriod,
+  validatePleRow,
+  type PleRow,
+} from '../../../domain/utils/contabilidad-ple-layouts.util';
+import { pleValidateRuc } from '../../../domain/utils/contabilidad-ple-validator.util';
 import {
-  PLE_FIELD_LIMITS,
-  pleValidateCorrelativo,
-  pleValidateFieldLength,
-  pleValidateIsoDate,
-  pleValidateRuc,
-  pushIssue,
-} from '../../../domain/utils/contabilidad-ple-validator.util';
+  CONTABILIDAD_REGISTER_DOC_TYPE_LABELS,
+  CONTABILIDAD_REGISTER_STATUS_LABELS,
+  signedNoteAmount,
+  summarizeRegisterRows,
+} from '../../../domain/utils/contabilidad-register.util';
+import {
+  buildSireFileContent,
+  compareSireProposal,
+  formatSireLine,
+  parseSireProposal,
+  SIRE_RCE_FIELDS,
+  SIRE_RVIE_FIELDS,
+  sireFileName,
+  type SireComparableRow,
+} from '../../../domain/utils/contabilidad-sire.util';
 import { buildPleZipBuffer } from '../../exports/contabilidad-ple-zip.util';
+import { readTextFromUpload } from '../../exports/contabilidad-zip-reader.util';
+
+/** Líneas puras del 13.1 → filas PLE (27 campos, CUO único por línea). */
+export function format131PleRows(lines: readonly Format131Line[]): PleRow[] {
+  return lines.map((l) => ({
+    period: l.period,
+    cuo: (l.movementId ?? `SI${l.itemId}`).replace(/-/g, '').slice(0, 40),
+    correlative: l.correlative,
+    establishmentCode: l.establishmentCode,
+    catalogCode: l.catalogCode,
+    stockType: l.stockType,
+    itemCode: l.itemCode,
+    osceCatalogCode: '',
+    osceItemCode: '',
+    documentDate: l.documentDate,
+    documentType: l.documentType,
+    documentSeries: l.documentSeries,
+    documentNumber: l.documentNumber,
+    operationType: l.operationType,
+    itemDescription: l.itemDescription,
+    unitCode: l.unitCode,
+    valuationMethod: l.valuationMethod,
+    qtyIn: l.qtyIn,
+    unitCostIn: l.unitCostIn,
+    totalCostIn: l.totalCostIn,
+    qtyOut: l.qtyOut,
+    unitCostOut: l.unitCostOut,
+    totalCostOut: l.totalCostOut,
+    qtyBalance: l.qtyBalance,
+    unitCostBalance: l.unitCostBalance,
+    totalCostBalance: l.totalCostBalance,
+    status: CONTABILIDAD_PLE_STATUS.PERIOD,
+  }));
+}
 
 interface PeriodCtx {
   applicationId: string;
   periodId: string;
+  legalEntityId: string;
   year: number;
   month: number;
   ruc: string;
   legalName: string;
+}
+
+/** Registro de venta o compra normalizado (montos en soles; NC en negativo). */
+interface RegisterRow {
+  id: string;
+  issueDate: string;
+  dueDate: string | null;
+  docType: string;
+  series: string;
+  number: string;
+  counterpartyDocType: string;
+  counterpartyDoc: string;
+  counterpartyName: string;
+  taxAffectation: string;
+  taxableBase: number;
+  /** IGV + IPM (tributo 1000 al 18 %). */
+  igv: number;
+  /** Parte IPM incluida en `igv` (informativa). */
+  ipm: number;
+  total: number;
+  /** ACTIVE o CANCELLED (los anulados solo se listan en la consulta). */
+  status: string;
+  kind: 'INVOICE' | 'CREDIT_NOTE' | 'DEBIT_NOTE';
+  currency: string;
+  exchangeRate: number | null;
+  modified: {
+    date: string;
+    type: string;
+    series: string;
+    number: string;
+  } | null;
+  /** Sin derecho a crédito fiscal (boletas / RH). */
+  noCredit: boolean;
+  detraction: { date: string; number: string } | null;
+}
+
+/**
+ * Rubros del Estado de situación financiera (3.1, catálogo 01 — empresas
+ * diversas). REFERENCIALES: verificar los códigos contra la tabla 34 vigente.
+ */
+const RUBROS_31: { prefix: RegExp; code: string }[] = [
+  { prefix: /^10/, code: '1D0101' },
+  { prefix: /^1[1]/, code: '1D0102' },
+  { prefix: /^1[2-9]/, code: '1D0103' },
+  { prefix: /^2/, code: '1D0109' },
+  { prefix: /^3/, code: '1D0201' },
+  { prefix: /^4[0-5]/, code: '2D0101' },
+  { prefix: /^4[6-9]/, code: '2D0201' },
+  { prefix: /^5/, code: '3D0101' },
+];
+
+const SALES_DOC_TYPE: Record<string, string> = {
+  FACTURA: CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
+  BOLETA: CONTABILIDAD_SUNAT_DOC_TYPE.BOLETA,
+  NOTA_CREDITO: CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE,
+  OTRO: CONTABILIDAD_SUNAT_DOC_TYPE.OTRO,
+};
+
+const PURCHASE_DOC_TYPE: Record<string, string> = {
+  FACTURA: CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
+  BOLETA: CONTABILIDAD_SUNAT_DOC_TYPE.BOLETA,
+  RECIBO_HONORARIOS: CONTABILIDAD_SUNAT_DOC_TYPE.RECIBO_HONORARIOS,
+  OTRO: CONTABILIDAD_SUNAT_DOC_TYPE.OTRO,
+};
+
+function docIdentityType(doc: string): string {
+  const clean = (doc ?? '').trim();
+  if (/^\d{11}$/.test(clean)) return '6';
+  if (/^\d{8}$/.test(clean)) return '1';
+  return '0';
+}
+
+/** Compras sin derecho a crédito fiscal: boletas, RH o marcadas sin crédito. */
+function purchaseWithoutCredit(inv: {
+  documentType: string;
+  hasIgvCredit?: boolean | null;
+}): boolean {
+  return (
+    inv.hasIgvCredit === false ||
+    inv.documentType === 'BOLETA' ||
+    inv.documentType === 'RECIBO_HONORARIOS'
+  );
+}
+
+function bankCodeFor(bankName: string): string {
+  return (
+    CONTABILIDAD_PLE_BANK_CODES.find((b) => b.match.test(bankName))?.code ??
+    '99'
+  );
 }
 
 @Injectable()
@@ -71,22 +223,23 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
 
   getMandatoryProfile(
     applicationId: string,
-    taxRegime: string,
+    input: ContabilidadPleMandatoryProfileInput,
   ): ContabilidadPleMandatoryProfileDto {
     void applicationId;
-    const regime = taxRegime?.trim() || 'GENERAL';
-    const mandatoryBookCodes =
-      CONTABILIDAD_PLE_MANDATORY_BY_TAX_REGIME[regime] ??
-      CONTABILIDAD_PLE_MANDATORY_BY_TAX_REGIME.GENERAL;
-    const mandatorySet = new Set(mandatoryBookCodes);
-    const regimeLabel =
-      CONTABILIDAD_TAX_REGIMES.find((r) => r.code === regime)?.label ??
-      'Régimen general';
-
+    const regime = input.taxRegime?.trim() || 'GENERAL';
+    const result = pleMandatoryBooks({
+      regime,
+      previousYearIncome: input.previousYearIncome,
+      uit: input.uit,
+      sireObligated: input.sireObligated,
+    });
+    const mandatorySet = new Set(result.pleBooks);
     return {
       taxRegime: regime,
-      taxRegimeLabel: regimeLabel,
-      mandatoryBookCodes: [...mandatoryBookCodes],
+      taxRegimeLabel:
+        CONTABILIDAD_TAX_REGIMES.find((r) => r.code === regime)?.label ??
+        'Régimen general',
+      mandatoryBookCodes: result.pleBooks,
       optionalBookCodes: CONTABILIDAD_PLE_BOOKS.map((b) => b.code).filter(
         (c) => !mandatorySet.has(c),
       ),
@@ -94,7 +247,19 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
         code: b.code,
         name: b.name,
         mandatory: mandatorySet.has(b.code),
+        replacedBySire: Boolean(b.replacedBySire && input.sireObligated),
       })),
+      sireObligated: input.sireObligated,
+      sireBookCodes: result.sireBooks,
+      previousYearIncome:
+        input.previousYearIncome !== null
+          ? input.previousYearIncome.toFixed(2)
+          : null,
+      incomeInUit:
+        result.incomeInUit !== null ? result.incomeInUit.toFixed(2) : null,
+      uit: input.uit.toFixed(2),
+      bracket: result.bracket,
+      notes: result.notes,
     };
   }
 
@@ -158,7 +323,8 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
     const errors: ContabilidadPleValidationIssue[] = [];
     const warnings: ContabilidadPleValidationIssue[] = [];
 
-    pushIssue(errors, pleValidateRuc(ctx.ruc, '*', 'RUC empresa'));
+    const rucIssue = pleValidateRuc(ctx.ruc, '*', 'RUC empresa');
+    if (rucIssue) errors.push(rucIssue);
 
     const periodIssues = await this.validatePeriod(ctx);
     errors.push(...periodIssues.filter((i) => i.severity === 'error'));
@@ -191,33 +357,16 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
     }
 
     const blocked = errors.length > 0;
-    const generatedAt = new Date().toISOString();
     let exportLogId: string | undefined;
-
     if (options?.persistLog !== false) {
-      const { hash } = files.length
-        ? await buildPleZipBuffer(files)
-        : await buildPleZipBuffer([]);
-
-      const log = await this.prisma.contabilidadPleExportLog.create({
-        data: {
-          applicationId,
-          periodId,
-          userId: options?.userId ?? null,
-          bookCodes: uniqueCodes,
-          fileCount: files.length,
-          zipHash: hash,
-          errorCount: errors.length,
-          warningCount: warnings.length,
-          issuesJson: JSON.stringify({ errors, warnings }),
-          status: blocked
-            ? 'BLOCKED'
-            : warnings.length
-              ? 'WITH_WARNINGS'
-              : 'SUCCESS',
-        },
+      exportLogId = await this.persistLog(ctx, {
+        userId: options?.userId ?? null,
+        bookCodes: uniqueCodes,
+        files,
+        errors,
+        warnings,
+        exportKind: 'PLE',
       });
-      exportLogId = log.id;
     }
 
     return {
@@ -229,73 +378,294 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
       files,
       errors,
       warnings,
-      generatedAt,
+      generatedAt: new Date().toISOString(),
       blocked,
       exportLogId,
     };
   }
 
+  async generateSireFile(
+    applicationId: string,
+    periodId: string,
+    book: ContabilidadSireBook,
+    opportunity: '02' | '03',
+    company: { ruc: string; legalName: string },
+    options?: { correlative?: number; userId?: string | null },
+  ): Promise<ContabilidadPleGeneratedFile> {
+    const ctx = await this.resolvePeriodCtx(applicationId, periodId, company);
+    const issues: ContabilidadPleValidationIssue[] = [];
+    const bookCode = book === 'RVIE' ? '140400' : '080400';
+    const layout = book === 'RVIE' ? SIRE_RVIE_FIELDS : SIRE_RCE_FIELDS;
+    const rows =
+      book === 'RVIE'
+        ? await this.collectSalesRows(ctx)
+        : await this.collectPurchaseRows(ctx);
+    const period = `${ctx.year}${String(ctx.month).padStart(2, '0')}`;
+
+    const lines = rows.map((r, idx) => {
+      const base: PleRow = {
+        ruc: ctx.ruc,
+        legalName: ctx.legalName,
+        period,
+        car: '',
+        issueDate: r.issueDate,
+        dueDate: r.dueDate ?? '',
+        docType: r.docType,
+        series: r.series,
+        number: r.number,
+        currency: r.currency,
+        exchangeRate: r.currency === 'PEN' ? '' : (r.exchangeRate ?? ''),
+        total: r.total,
+        modifiedDate: r.modified?.date ?? '',
+        modifiedType: r.modified?.type ?? '',
+        modifiedSeries: r.modified?.series ?? '',
+        modifiedNumber: r.modified?.number ?? '',
+      };
+      const row: PleRow =
+        book === 'RVIE'
+          ? {
+              ...base,
+              customerDocType: r.counterpartyDocType,
+              customerDocNumber: r.counterpartyDoc,
+              customerName: r.counterpartyName,
+              taxableBase: r.taxAffectation === 'TAXABLE' ? r.taxableBase : 0,
+              igv: r.igv,
+              exemptAmount: r.taxAffectation === 'EXEMPT' ? r.taxableBase : 0,
+              nonTaxableAmount:
+                r.taxAffectation === 'NON_TAXABLE' ? r.taxableBase : 0,
+            }
+          : {
+              ...base,
+              supplierDocType: r.counterpartyDocType,
+              supplierDocNumber: r.counterpartyDoc,
+              supplierName: r.counterpartyName,
+              baseDg:
+                r.taxAffectation === 'TAXABLE' && !r.noCredit
+                  ? r.taxableBase
+                  : 0,
+              igvDg: r.noCredit ? 0 : r.igv,
+              nonTaxedValue:
+                r.taxAffectation !== 'TAXABLE' || r.noCredit
+                  ? roundPenAmount(r.total - (r.noCredit ? 0 : r.igv))
+                  : 0,
+            };
+      for (const issue of validatePleRow(layout, row)) {
+        issues.push({
+          severity: 'error',
+          bookCode,
+          code: 'FIELD',
+          message: issue.message,
+          context: `${r.docType} ${r.series}-${r.number}`,
+          lineNumber: idx + 1,
+        });
+      }
+      return formatSireLine(layout, row);
+    });
+
+    if (!lines.length) {
+      issues.push({
+        severity: 'warning',
+        bookCode,
+        code: 'EMPTY_BOOK',
+        message:
+          'No hay comprobantes en el periodo: se genera el archivo sin información.',
+      });
+    }
+    issues.push({
+      severity: 'warning',
+      bookCode,
+      code: 'LAYOUT_TO_VERIFY',
+      message:
+        book === 'RVIE'
+          ? 'Estructura RVIE: los campos 34 a 40 se envían vacíos (verifique con el validador PVSIRE).'
+          : 'Estructura RCE según Anexo 11: valide el archivo con el PVSIRE antes de cargarlo.',
+    });
+
+    const fileName = sireFileName({
+      ruc: ctx.ruc,
+      year: ctx.year,
+      month: ctx.month,
+      book,
+      opportunity,
+      hasContent: lines.length > 0,
+      correlative: options?.correlative ?? 0,
+    });
+    const file: ContabilidadPleGeneratedFile = {
+      bookCode,
+      bookName:
+        book === 'RVIE'
+          ? `RVIE — ${opportunity === '02' ? 'reemplazo de la propuesta' : 'ajustes posteriores'}`
+          : `RCE — ${opportunity === '02' ? 'reemplazo de la propuesta' : 'ajustes posteriores'}`,
+      fileName,
+      lineCount: lines.length,
+      content: buildSireFileContent(lines),
+      issues,
+    };
+    await this.persistLog(ctx, {
+      userId: options?.userId ?? null,
+      bookCodes: [bookCode],
+      files: [file],
+      errors: issues.filter((i) => i.severity === 'error'),
+      warnings: issues.filter((i) => i.severity === 'warning'),
+      exportKind: 'SIRE',
+    });
+    return file;
+  }
+
+  async compareSireProposal(
+    applicationId: string,
+    periodId: string,
+    book: ContabilidadSireBook,
+    upload: Buffer,
+  ): Promise<ContabilidadSireComparisonDto> {
+    const period = await this.prisma.contabilidadPeriod.findFirst({
+      where: { id: periodId, applicationId },
+    });
+    if (!period) throw new Error('Periodo no encontrado');
+    const ctx: PeriodCtx = {
+      applicationId,
+      periodId,
+      legalEntityId: period.legalEntityId,
+      year: period.year,
+      month: period.month,
+      ruc: '',
+      legalName: '',
+    };
+    const { fileName, text } = readTextFromUpload(upload);
+    const proposal = parseSireProposal(text, book);
+    const appRows = (
+      book === 'RVIE'
+        ? await this.collectSalesRows(ctx)
+        : await this.collectPurchaseRows(ctx)
+    ).map(
+      (r): SireComparableRow => ({
+        docType: r.docType,
+        series: r.series,
+        number: r.number,
+        counterpartyDoc: r.counterpartyDoc,
+        counterpartyName: r.counterpartyName,
+        issueDate: r.issueDate,
+        taxableBase: r.taxAffectation === 'TAXABLE' ? r.taxableBase : 0,
+        igv: book === 'RCE' && r.noCredit ? 0 : r.igv,
+        total: r.total,
+      }),
+    );
+    const report = compareSireProposal(book, proposal, appRows);
+    return {
+      periodId,
+      year: period.year,
+      month: period.month,
+      fileName,
+      ...report,
+    };
+  }
+
+  /**
+   * Libro mayor del periodo por cuenta: saldo anterior (asientos vigentes de los
+   * periodos anteriores de la misma entidad) + movimientos del periodo = saldo
+   * final. Signo: positivo deudor, negativo acreedor.
+   */
   async getLibroMayor(
     applicationId: string,
     periodId: string,
     accountId?: string,
   ): Promise<ContabilidadLibroMayorAccountSummaryDto[]> {
-    const lines = await this.prisma.contabilidadJournalEntryLine.findMany({
-      where: {
-        journalEntry: {
-          applicationId,
-          periodId,
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-        },
-        ...(accountId ? { accountId } : {}),
-      },
-      include: {
-        account: { select: { id: true, code: true, name: true } },
-        journalEntry: {
-          select: { entryDate: true, entryNumber: true, description: true },
-        },
-      },
-      orderBy: [
-        { account: { code: 'asc' } },
-        { journalEntry: { entryDate: 'asc' } },
-        { journalEntry: { entryNumber: 'asc' } },
-        { lineNumber: 'asc' },
-      ],
+    const period = await this.prisma.contabilidadPeriod.findFirst({
+      where: { id: periodId, applicationId },
+      select: { year: true, month: true, legalEntityId: true },
     });
+    if (!period) throw new Error('Periodo no encontrado');
+
+    const [lines, openingGroups] = await Promise.all([
+      this.prisma.contabilidadJournalEntryLine.findMany({
+        where: {
+          journalEntry: {
+            applicationId,
+            periodId,
+            status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
+          },
+          ...(accountId ? { accountId } : {}),
+        },
+        include: {
+          account: { select: { id: true, code: true, name: true } },
+          journalEntry: {
+            select: { entryDate: true, entryNumber: true, description: true },
+          },
+        },
+        orderBy: [
+          { account: { code: 'asc' } },
+          { journalEntry: { entryDate: 'asc' } },
+          { journalEntry: { entryNumber: 'asc' } },
+          { lineNumber: 'asc' },
+        ],
+      }),
+      this.prisma.contabilidadJournalEntryLine.groupBy({
+        by: ['accountId'],
+        where: {
+          journalEntry: {
+            applicationId,
+            legalEntityId: period.legalEntityId,
+            status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
+            period: {
+              OR: [
+                { year: { lt: period.year } },
+                { year: period.year, month: { lt: period.month } },
+              ],
+            },
+          },
+          ...(accountId ? { accountId } : {}),
+        },
+        _sum: { debit: true, credit: true },
+      }),
+    ]);
+
+    const opening = new Map<string, number>();
+    for (const g of openingGroups) {
+      const value = roundPenAmount(
+        Number(g._sum.debit ?? 0) - Number(g._sum.credit ?? 0),
+      );
+      if (value !== 0) opening.set(g.accountId, value);
+    }
 
     const byAccount = new Map<
       string,
       ContabilidadLibroMayorAccountSummaryDto
     >();
-
-    for (const line of lines) {
-      const accId = line.account.id;
-      if (!byAccount.has(accId)) {
-        byAccount.set(accId, {
-          accountId: accId,
-          accountCode: line.account.code,
-          accountName: line.account.name,
+    const ensure = (acc: { id: string; code: string; name: string }) => {
+      let summary = byAccount.get(acc.id);
+      if (!summary) {
+        const openingBalance = opening.get(acc.id) ?? 0;
+        summary = {
+          accountId: acc.id,
+          accountCode: acc.code,
+          accountName: acc.name,
+          openingBalance: openingBalance.toFixed(2),
           totalDebit: '0.00',
           totalCredit: '0.00',
-          balance: '0.00',
+          periodMovement: '0.00',
+          balance: openingBalance.toFixed(2),
           lines: [],
-        });
+        };
+        byAccount.set(acc.id, summary);
       }
-      const summary = byAccount.get(accId)!;
+      return summary;
+    };
+
+    for (const line of lines) {
+      const summary = ensure(line.account);
       const debit = Number(line.debit);
       const credit = Number(line.credit);
-      const prevBalance = Number(summary.balance);
-      const running = roundPenAmount(prevBalance + debit - credit);
+      const running = roundPenAmount(Number(summary.balance) + debit - credit);
 
       summary.lines.push({
-        accountId: accId,
+        accountId: line.account.id,
         accountCode: line.account.code,
         accountName: line.account.name,
         entryDate: formatDateOnly(line.journalEntry.entryDate),
         entryNumber: line.journalEntry.entryNumber,
         description: line.description ?? line.journalEntry.description,
-        debit: pleFormatAmount(debit),
-        credit: pleFormatAmount(credit),
+        debit: debit.toFixed(2),
+        credit: credit.toFixed(2),
         runningBalance: running.toFixed(2),
       });
 
@@ -303,13 +673,111 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
       const totalC = roundPenAmount(Number(summary.totalCredit) + credit);
       summary.totalDebit = totalD.toFixed(2);
       summary.totalCredit = totalC.toFixed(2);
-      summary.balance = roundPenAmount(totalD - totalC).toFixed(2);
+      summary.periodMovement = roundPenAmount(totalD - totalC).toFixed(2);
+      summary.balance = running.toFixed(2);
+    }
+
+    // Cuentas con saldo anterior pero sin movimiento en el periodo.
+    const missing = [...opening.keys()].filter((id) => !byAccount.has(id));
+    if (missing.length) {
+      const accounts = await this.prisma.contabilidadAccount.findMany({
+        where: { applicationId, id: { in: missing } },
+        select: { id: true, code: true, name: true },
+      });
+      for (const acc of accounts) ensure(acc);
     }
 
     return [...byAccount.values()].sort((a, b) =>
       a.accountCode.localeCompare(b.accountCode),
     );
   }
+
+  /**
+   * Registro de Ventas o de Compras del periodo para consulta: mismas filas que
+   * el PLE 14.1 / 8.1 y el SIRE (NC en negativo, ND en positivo, con el
+   * comprobante modificado) más los anulados, que no suman en los totales.
+   */
+  async getRegister(
+    applicationId: string,
+    periodId: string,
+    kind: ContabilidadRegisterKind,
+  ): Promise<ContabilidadRegisterDto> {
+    const period = await this.prisma.contabilidadPeriod.findFirst({
+      where: { id: periodId, applicationId },
+    });
+    if (!period) throw new Error('Periodo no encontrado');
+    const ctx: PeriodCtx = {
+      applicationId,
+      periodId,
+      legalEntityId: period.legalEntityId,
+      year: period.year,
+      month: period.month,
+      ruc: '',
+      legalName: '',
+    };
+    const rows =
+      kind === 'SALES'
+        ? await this.collectSalesRows(ctx, { includeCancelled: true })
+        : await this.collectPurchaseRows(ctx, { includeCancelled: true });
+    const totals = summarizeRegisterRows(rows);
+    const money = (n: number) => roundPenAmount(n).toFixed(2);
+    return {
+      periodId,
+      year: period.year,
+      month: period.month,
+      kind,
+      rows: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        issueDate: r.issueDate,
+        dueDate: r.dueDate,
+        sunatDocumentCode: r.docType,
+        documentTypeLabel:
+          CONTABILIDAD_REGISTER_DOC_TYPE_LABELS[r.docType] ?? 'Comprobante',
+        series: r.series,
+        number: r.number,
+        fullNumber: `${r.series}-${r.number}`,
+        counterpartyDocType: r.counterpartyDocType,
+        counterpartyDoc: r.counterpartyDoc,
+        counterpartyName: r.counterpartyName,
+        currencyCode: r.currency,
+        exchangeRate:
+          r.exchangeRate !== null ? r.exchangeRate.toFixed(3) : null,
+        taxableBase: money(r.taxableBase),
+        igvAmount: money(r.igv),
+        ipmAmount: money(r.ipm),
+        totalAmount: money(r.total),
+        hasIgvCredit: !r.noCredit,
+        status: r.status,
+        statusLabel: CONTABILIDAD_REGISTER_STATUS_LABELS[r.status] ?? r.status,
+        reference: r.modified
+          ? {
+              sunatDocumentCode: r.modified.type,
+              documentTypeLabel:
+                CONTABILIDAD_REGISTER_DOC_TYPE_LABELS[r.modified.type] ??
+                'Comprobante',
+              issueDate: r.modified.date,
+              series: r.modified.series,
+              number: r.modified.number,
+              fullNumber: `${r.modified.series}-${r.modified.number}`,
+            }
+          : null,
+        detraction: r.detraction,
+      })),
+      totals: {
+        count: totals.count,
+        cancelled: totals.cancelled,
+        taxableBase: money(totals.taxableBase),
+        igvAmount: money(totals.igv),
+        igvWithCredit: money(totals.igvWithCredit),
+        totalAmount: money(totals.total),
+      },
+    };
+  }
+
+  // ------------------------------------------------------------------
+  // Construcción de libros
+  // ------------------------------------------------------------------
 
   private async resolvePeriodCtx(
     applicationId: string,
@@ -324,6 +792,7 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
     return {
       applicationId,
       periodId,
+      legalEntityId: period.legalEntityId,
       year: period.year,
       month: period.month,
       ruc: company.ruc.trim(),
@@ -331,15 +800,52 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
     };
   }
 
+  private async persistLog(
+    ctx: PeriodCtx,
+    input: {
+      userId: string | null;
+      bookCodes: string[];
+      files: ContabilidadPleGeneratedFile[];
+      errors: ContabilidadPleValidationIssue[];
+      warnings: ContabilidadPleValidationIssue[];
+      exportKind: 'PLE' | 'SIRE';
+    },
+  ): Promise<string> {
+    const { hash } = await buildPleZipBuffer(input.files);
+    const log = await this.prisma.contabilidadPleExportLog.create({
+      data: {
+        applicationId: ctx.applicationId,
+        periodId: ctx.periodId,
+        userId: input.userId,
+        bookCodes: input.bookCodes,
+        fileCount: input.files.length,
+        zipHash: hash,
+        errorCount: input.errors.length,
+        warningCount: input.warnings.length,
+        issuesJson: JSON.stringify({
+          errors: input.errors,
+          warnings: input.warnings,
+        }),
+        exportKind: input.exportKind,
+        status: input.errors.length
+          ? 'BLOCKED'
+          : input.warnings.length
+            ? 'WITH_WARNINGS'
+            : 'SUCCESS',
+      },
+    });
+    return log.id;
+  }
+
   private async validatePeriod(
     ctx: PeriodCtx,
   ): Promise<ContabilidadPleValidationIssue[]> {
     const issues: ContabilidadPleValidationIssue[] = [];
-    const unbalanced = await this.prisma.contabilidadJournalEntry.findMany({
+    const entries = await this.prisma.contabilidadJournalEntry.findMany({
       where: {
         applicationId: ctx.applicationId,
         periodId: ctx.periodId,
-        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
       },
       select: {
         id: true,
@@ -348,7 +854,7 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
         totalCredit: true,
       },
     });
-    for (const entry of unbalanced) {
+    for (const entry of entries) {
       if (
         roundPenAmount(Number(entry.totalDebit)) !==
         roundPenAmount(Number(entry.totalCredit))
@@ -384,306 +890,308 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
     ctx: PeriodCtx,
     bookCode: string,
   ): Promise<ContabilidadPleGeneratedFile> {
-    const def = CONTABILIDAD_PLE_BOOKS.find((b) => b.code === bookCode)!;
+    const def = CONTABILIDAD_PLE_BOOKS.find((b) => b.code === bookCode);
+    const layout = PLE_LAYOUTS[bookCode];
+    if (!def || !layout) throw new Error(`Libro no implementado: ${bookCode}`);
     const issues: ContabilidadPleValidationIssue[] = [];
 
-    let dataLines: string[] = [];
+    let rows: PleRow[];
     switch (bookCode) {
       case CONTABILIDAD_PLE_BOOK_CODE.LIBRO_DIARIO:
-        dataLines = await this.buildLibroDiario(ctx, issues);
-        break;
       case CONTABILIDAD_PLE_BOOK_CODE.LIBRO_DIARIO_SIMPLIFICADO:
-        dataLines = await this.buildLibroDiarioSimplificado(ctx, issues);
-        break;
-      case CONTABILIDAD_PLE_BOOK_CODE.DETALLE_LIBRO_DIARIO:
-        dataLines = await this.buildDetalleLibroDiario(ctx, issues);
-        break;
-      case CONTABILIDAD_PLE_BOOK_CODE.PLAN_CUENTAS:
-        dataLines = await this.buildPlanCuentas(ctx);
+        rows = await this.journalRows(ctx, 'entry');
         break;
       case CONTABILIDAD_PLE_BOOK_CODE.LIBRO_MAYOR:
-        dataLines = await this.buildLibroMayorPle(ctx);
+        rows = await this.journalRows(ctx, 'account');
         break;
-      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS:
-        dataLines = await this.buildRegistroCompras(ctx, issues);
+      case CONTABILIDAD_PLE_BOOK_CODE.PLAN_CUENTAS:
+      case CONTABILIDAD_PLE_BOOK_CODE.PLAN_CUENTAS_SIMPLIFICADO:
+        rows = await this.chartRows(ctx);
         break;
-      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_NO_DOMIC:
-        dataLines = await this.buildRegistroComprasNoDomic(ctx, issues);
+      case CONTABILIDAD_PLE_BOOK_CODE.CAJA_BANCOS_EFECTIVO:
+        rows = await this.cashRows(ctx);
         break;
-      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_COMPLEMENTARIO:
-        dataLines = await this.buildRegistroComprasNcNd(ctx, issues);
-        break;
-      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_NO_GRAVADAS:
-        dataLines = await this.buildRegistroComprasNoGravadas(ctx, issues);
+      case CONTABILIDAD_PLE_BOOK_CODE.CAJA_BANCOS_CUENTA_CORRIENTE:
+        rows = await this.bankRows(ctx);
         break;
       case CONTABILIDAD_PLE_BOOK_CODE.INVENTARIOS_BALANCES:
-        dataLines = await this.buildInventariosBalances(ctx, issues);
+        rows = await this.balanceRows(ctx, issues);
+        break;
+      case CONTABILIDAD_PLE_BOOK_CODE.INVENTARIO_PERMANENTE_VALORIZADO:
+        rows = await this.inventoryRows(ctx);
         break;
       case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS:
-        dataLines = await this.buildRegistroVentas(ctx, issues);
+        rows = (await this.collectSalesRows(ctx)).map((r, i) =>
+          this.salesPleRow(ctx, r, i),
+        );
         break;
-      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS_COMPLEMENTARIO:
-        dataLines = await this.buildRegistroVentasNcNd(ctx, issues);
-        break;
-      case CONTABILIDAD_PLE_BOOK_CODE.CAJA_BANCOS:
-        dataLines = await this.buildCajaBancos(ctx);
+      case CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS:
+        rows = (await this.collectPurchaseRows(ctx)).map((r, i) =>
+          this.purchasePleRow(ctx, r, i),
+        );
         break;
       default:
         throw new Error(`Libro no implementado: ${bookCode}`);
     }
 
-    const fileName = pleFileName(ctx.ruc, ctx.year, ctx.month, bookCode);
-    const header = pleHeaderLine(
-      ctx.ruc,
-      ctx.legalName,
-      ctx.year,
-      ctx.month,
-      bookCode,
-      dataLines.length,
-    );
-    const content = [header, ...dataLines].join('\n');
+    const lines = rows.map((row, idx) => {
+      for (const issue of validatePleRow(layout, row)) {
+        issues.push({
+          severity: 'error',
+          bookCode,
+          code: 'FIELD',
+          message: issue.message,
+          lineNumber: idx + 1,
+        });
+      }
+      return formatPleLine(layout, row);
+    });
 
-    if (dataLines.length === 0) {
+    if (lines.length === 0) {
       issues.push({
         severity: 'warning',
         bookCode,
         code: 'EMPTY_BOOK',
-        message: 'El libro no tiene registros para el periodo',
+        message:
+          'El libro no tiene registros: se genera el archivo sin información (indicador 0).',
       });
     }
+    if (layout.some((field) => field.uncertain)) {
+      issues.push({
+        severity: 'warning',
+        bookCode,
+        code: 'LAYOUT_TO_VERIFY',
+        message: `Formato ${def.sunatStructure}: hay campos por verificar con el validador del PLE.`,
+      });
+    }
+
+    const isClosing = Boolean(def.isClosingBook);
+    const fileName = pleFileName({
+      ruc: ctx.ruc,
+      year: ctx.year,
+      month: ctx.month,
+      day: isClosing
+        ? new Date(Date.UTC(ctx.year, ctx.month, 0)).getUTCDate()
+        : 0,
+      bookCode,
+      opportunity: isClosing ? '01' : '00',
+      hasContent: lines.length > 0,
+      currency: 'PEN',
+    });
 
     return {
       bookCode,
       bookName: def.name,
       fileName,
-      lineCount: dataLines.length,
-      content,
+      lineCount: lines.length,
+      content: buildPleFileContent(lines),
       issues,
     };
   }
 
-  private async buildLibroDiario(
+  /** 5.1 / 5.2 (orden por asiento) y 6.1 (orden por cuenta). */
+  private async journalRows(
     ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
+    order: 'entry' | 'account',
+  ): Promise<PleRow[]> {
     const entries = await this.prisma.contabilidadJournalEntry.findMany({
       where: {
         applicationId: ctx.applicationId,
         periodId: ctx.periodId,
-        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+        status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
       },
       include: {
         lines: {
           orderBy: { lineNumber: 'asc' },
-          include: { account: { select: { code: true } } },
+          include: {
+            account: { select: { code: true } },
+            costCenter: { select: { code: true } },
+          },
         },
       },
       orderBy: [{ entryDate: 'asc' }, { entryNumber: 'asc' }],
     });
-
-    const lines: string[] = [];
+    const period = plePeriod(ctx.year, ctx.month);
+    const rows: (PleRow & { _sortAccount: string; _sortSeq: number })[] = [];
+    let seq = 0;
     for (const entry of entries) {
-      for (const line of entry.lines) {
-        if (!line.account.code) {
-          issues.push({
-            severity: 'error',
-            bookCode: CONTABILIDAD_PLE_BOOK_CODE.LIBRO_DIARIO,
-            code: 'MISSING_ACCOUNT',
-            message: `Línea sin cuenta en asiento ${entry.entryNumber}`,
-          });
-        }
-        lines.push(
-          pleJoin([
-            'M',
-            entry.entryNumber,
-            pleFormatDate(formatDateOnly(entry.entryDate)),
-            line.account.code,
-            line.auxiliaryRuc ?? '',
-            pleFormatAmount(line.debit),
-            pleFormatAmount(line.credit),
-            line.description ?? entry.description,
-          ]),
-        );
-      }
+      const kind = String(entry.entryKind ?? 'NORMAL').toUpperCase();
+      const prefix = kind.startsWith('APERTURA')
+        ? 'A'
+        : kind.startsWith('CIERRE')
+          ? 'C'
+          : 'M';
+      const cuo = String(entry.entryNumber || entry.id.replace(/-/g, '')).slice(
+        0,
+        40,
+      );
+      const date = formatDateOnly(entry.entryDate);
+      entry.lines.forEach((line, idx) => {
+        seq += 1;
+        rows.push({
+          period,
+          cuo,
+          correlative: `${prefix}${idx + 1}`,
+          accountCode: line.account.code,
+          operatingUnit: '',
+          costCenter: line.costCenter?.code ?? '',
+          currency: line.foreignCurrency || 'PEN',
+          issuerDocType: line.auxiliaryRuc
+            ? docIdentityType(line.auxiliaryRuc)
+            : '',
+          issuerDocNumber: line.auxiliaryRuc ?? '',
+          voucherType: '',
+          voucherSeries: '',
+          voucherNumber: line.auxiliaryDoc ?? '',
+          accountingDate: date,
+          dueDate: '',
+          operationDate: date,
+          description: line.description || entry.description,
+          referenceDescription: '',
+          debit: Number(line.debit),
+          credit: Number(line.credit),
+          structuredRef: '',
+          status: CONTABILIDAD_PLE_STATUS.PERIOD,
+          _sortAccount: line.account.code,
+          _sortSeq: seq,
+        });
+      });
     }
-    return lines;
+    if (order === 'account') {
+      rows.sort(
+        (a, b) =>
+          a._sortAccount.localeCompare(b._sortAccount) ||
+          a._sortSeq - b._sortSeq,
+      );
+    }
+    return rows;
   }
 
-  private async buildPlanCuentas(ctx: PeriodCtx): Promise<string[]> {
-    const accounts = await this.prisma.contabilidadAccount.findMany({
+  /** 5.3 / 5.4: cuentas utilizadas en el periodo. */
+  private async chartRows(ctx: PeriodCtx): Promise<PleRow[]> {
+    const used = await this.prisma.contabilidadJournalEntryLine.findMany({
       where: {
-        applicationId: ctx.applicationId,
-        isMovement: true,
-        isActive: true,
+        journalEntry: {
+          applicationId: ctx.applicationId,
+          periodId: ctx.periodId,
+          status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
+        },
       },
-      orderBy: { code: 'asc' },
+      distinct: ['accountId'],
+      select: { account: { select: { code: true, name: true } } },
     });
-    return accounts.map((acc) =>
-      pleJoin(['M', acc.code, acc.name, acc.level, acc.accountType]),
+    const period = plePeriod(ctx.year, ctx.month);
+    return used
+      .map((u) => u.account)
+      .sort((a, b) => a.code.localeCompare(b.code))
+      .map((acc) => ({
+        period,
+        accountCode: acc.code,
+        accountName: acc.name,
+        chartCode: '01',
+        chartName: '',
+        corporateAccountCode: '',
+        corporateAccountName: '',
+        status: CONTABILIDAD_PLE_STATUS.PERIOD,
+      }));
+  }
+
+  private isInflow(movementType: string): boolean {
+    return (
+      movementType === CONTABILIDAD_TREASURY_MOVEMENT_TYPE.IN ||
+      movementType === CONTABILIDAD_TREASURY_MOVEMENT_TYPE.TRANSFER_IN
     );
   }
 
-  private async buildLibroMayorPle(ctx: PeriodCtx): Promise<string[]> {
-    const mayor = await this.getLibroMayor(ctx.applicationId, ctx.periodId);
-    const lines: string[] = [];
-    for (const acc of mayor) {
-      for (const line of acc.lines) {
-        lines.push(
-          pleJoin([
-            'M',
-            line.accountCode,
-            pleFormatDate(line.entryDate),
-            line.entryNumber,
-            line.debit,
-            line.credit,
-            line.runningBalance,
-            line.description,
-          ]),
-        );
-      }
-    }
-    return lines;
-  }
-
-  private async buildRegistroCompras(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const rows = await this.collectPurchaseRegistroRows(ctx);
-    const lines: string[] = [];
-    let lineNumber = 2;
-
-    for (const row of rows) {
-      const linePreview = pleJoin([
-        'M',
-        pleFormatDate(row.issueDate),
-        row.documentType,
-        row.series,
-        row.number,
-        row.counterpartyRuc,
-      ]);
-      const ctxLabel = `${row.documentType} ${row.series}-${row.number}`;
-      pushIssue(
-        issues,
-        pleValidateIsoDate(
-          row.issueDate,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      issues.push(
-        ...pleValidateCorrelativo(
-          row.series,
-          row.number,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      pushIssue(
-        issues,
-        pleValidateRuc(
-          row.counterpartyRuc,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      pushIssue(
-        issues,
-        pleValidateFieldLength(
-          row.counterpartyName,
-          PLE_FIELD_LIMITS.BUSINESS_NAME,
-          'Razón social proveedor',
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-
-      lines.push(
-        pleJoin([
-          'M',
-          pleFormatDate(row.issueDate),
-          row.documentType,
-          row.series,
-          row.number,
-          row.counterpartyRuc,
-          row.counterpartyName,
-          row.taxAffectation,
-          pleFormatAmount(row.taxableBase),
-          pleFormatAmount(row.igvAmount),
-          pleFormatAmount(row.totalAmount),
-          pleFormatAmount(row.detraccionAmount),
-          row.modifiedDocRef ?? '',
-          row.status,
-        ]),
-      );
-      lineNumber += 1;
-    }
-    return lines;
-  }
-
-  private async buildRegistroComprasNoDomic(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const invoices = await this.prisma.contabilidadPurchaseInvoice.findMany({
+  /** 1.1: movimientos de caja (efectivo). */
+  private async cashRows(ctx: PeriodCtx): Promise<PleRow[]> {
+    const movements = await this.prisma.contabilidadTreasuryMovement.findMany({
       where: {
         applicationId: ctx.applicationId,
         periodId: ctx.periodId,
-        status: { not: CONTABILIDAD_PURCHASE_STATUS.CANCELLED },
-        supplier: {
-          OR: [{ isNonDomiciled: true }, { countryCode: { not: 'PE' } }],
-        },
+        cashBoxId: { not: null },
+        status: CONTABILIDAD_DOCUMENT_STATUS.ACTIVE,
       },
       include: {
-        supplier: {
-          select: { ruc: true, businessName: true, countryCode: true },
-        },
+        cashBox: { include: { account: { select: { code: true } } } },
       },
-      orderBy: [{ issueDate: 'asc' }, { series: 'asc' }, { number: 'asc' }],
+      orderBy: [{ movementDate: 'asc' }, { createdAt: 'asc' }],
     });
-
-    return invoices.map((inv) => {
-      if (!inv.supplier.ruc) {
-        issues.push({
-          severity: 'error',
-          bookCode: CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_NO_DOMIC,
-          code: 'MISSING_RUC',
-          message: `Factura ${inv.series}-${inv.number} sin RUC proveedor`,
-        });
-      }
-      return pleJoin([
-        'M',
-        pleFormatDate(formatDateOnly(inv.issueDate)),
-        inv.documentType,
-        inv.series,
-        inv.number,
-        inv.supplier.ruc,
-        inv.supplier.businessName,
-        inv.supplier.countryCode,
-        inv.taxAffectation,
-        pleFormatAmount(inv.taxableBase),
-        pleFormatAmount(inv.igvAmount),
-        pleFormatAmount(inv.totalAmount),
-        inv.status,
-      ]);
+    const period = plePeriod(ctx.year, ctx.month);
+    return movements.map((mov, idx) => {
+      const date = formatDateOnly(mov.movementDate);
+      const inflow = this.isInflow(mov.movementType);
+      return {
+        period,
+        cuo: mov.id.replace(/-/g, '').slice(0, 40),
+        correlative: `M${idx + 1}`,
+        accountCode: mov.cashBox?.account.code ?? '',
+        operatingUnit: '',
+        costCenter: '',
+        currency: mov.currencyCode || 'PEN',
+        voucherType: '',
+        voucherSeries: '',
+        voucherNumber: '',
+        accountingDate: date,
+        dueDate: '',
+        operationDate: date,
+        description: mov.description,
+        referenceDescription: '',
+        debit: inflow ? Number(mov.amount) : 0,
+        credit: inflow ? 0 : Number(mov.amount),
+        structuredRef: '',
+        status: CONTABILIDAD_PLE_STATUS.PERIOD,
+      };
     });
   }
 
-  private async buildInventariosBalances(
+  /** 1.2: movimientos de cuentas corrientes bancarias. */
+  private async bankRows(ctx: PeriodCtx): Promise<PleRow[]> {
+    const movements = await this.prisma.contabilidadTreasuryMovement.findMany({
+      where: {
+        applicationId: ctx.applicationId,
+        periodId: ctx.periodId,
+        bankAccountId: { not: null },
+        status: CONTABILIDAD_DOCUMENT_STATUS.ACTIVE,
+      },
+      include: {
+        bankAccount: { select: { bankName: true, accountNumber: true } },
+      },
+      orderBy: [{ movementDate: 'asc' }, { createdAt: 'asc' }],
+    });
+    const period = plePeriod(ctx.year, ctx.month);
+    return movements.map((mov, idx) => {
+      const inflow = this.isInflow(mov.movementType);
+      return {
+        period,
+        cuo: mov.id.replace(/-/g, '').slice(0, 40),
+        correlative: `M${idx + 1}`,
+        bankCode: bankCodeFor(mov.bankAccount?.bankName ?? ''),
+        bankAccountNumber: mov.bankAccount?.accountNumber ?? '',
+        operationDate: formatDateOnly(mov.movementDate),
+        // Tabla 1 (referencial): 001 depósito en cuenta, 003 transferencia de fondos.
+        paymentMeans: inflow ? '001' : '003',
+        description: mov.description,
+        counterpartyDocType: '',
+        counterpartyDocNumber: '',
+        counterpartyName: '',
+        transactionNumber: '',
+        debit: inflow ? Number(mov.amount) : 0,
+        credit: inflow ? 0 : Number(mov.amount),
+        status: CONTABILIDAD_PLE_STATUS.PERIOD,
+      };
+    });
+  }
+
+  /** 3.1: saldos por rubro (sin escribir datos: GET sin efectos). */
+  private async balanceRows(
     ctx: PeriodCtx,
     issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
+  ): Promise<PleRow[]> {
     const periodIds = await this.prisma.contabilidadPeriod.findMany({
       where: {
         applicationId: ctx.applicationId,
+        legalEntityId: ctx.legalEntityId,
         OR: [
           { year: { lt: ctx.year } },
           { year: ctx.year, month: { lte: ctx.month } },
@@ -691,42 +1199,22 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
       },
       select: { id: true },
     });
-
     const grouped = await this.prisma.contabilidadJournalEntryLine.groupBy({
       by: ['accountId'],
       where: {
         journalEntry: {
           applicationId: ctx.applicationId,
           periodId: { in: periodIds.map((p) => p.id) },
-          status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
+          status: { in: [...CONTABILIDAD_JOURNAL_EFFECTIVE_STATUSES] },
         },
       },
       _sum: { debit: true, credit: true },
     });
-
-    const inventoryItems = await this.prisma.contabilidadInventoryItem.findMany(
-      {
-        where: { applicationId: ctx.applicationId },
-        include: {
-          account: {
-            select: { id: true, code: true, name: true, accountType: true },
-          },
-        },
-      },
-    );
-
-    if (!grouped.length && inventoryItems.length === 0) return [];
-
-    const accountIds = [
-      ...new Set([
-        ...grouped.map((g) => g.accountId),
-        ...inventoryItems.map((i) => i.accountId),
-      ]),
-    ];
+    if (!grouped.length) return [];
     const accounts = await this.prisma.contabilidadAccount.findMany({
       where: {
         applicationId: ctx.applicationId,
-        id: { in: accountIds.length ? accountIds : ['__none__'] },
+        id: { in: grouped.map((g) => g.accountId) },
         accountType: {
           in: [
             CONTABILIDAD_ACCOUNT_TYPES.ASSET,
@@ -734,709 +1222,507 @@ export class ContabilidadPlePrismaRepository implements ContabilidadPleRepositor
             CONTABILIDAD_ACCOUNT_TYPES.EQUITY,
           ],
         },
-        isMovement: true,
       },
-      select: { id: true, code: true, name: true, accountType: true },
+      select: { id: true, code: true, accountType: true },
     });
     const accountMap = new Map(accounts.map((a) => [a.id, a]));
-
-    const inventoryBalanceByAccount = new Map<string, number>();
-    for (const item of inventoryItems) {
-      const valued = roundPenAmount(
-        Number(item.quantityOnHand) * Number(item.avgUnitCost),
-      );
-      if (Math.abs(valued) < 0.005) continue;
-      inventoryBalanceByAccount.set(
-        item.accountId,
-        roundPenAmount(
-          (inventoryBalanceByAccount.get(item.accountId) ?? 0) + valued,
-        ),
-      );
-    }
-
-    const balanceByAccount = new Map<string, number>();
+    const byRubro = new Map<string, number>();
     for (const g of grouped) {
       const acc = accountMap.get(g.accountId);
       if (!acc) continue;
+      const rubro = RUBROS_31.find((r) => r.prefix.test(acc.code))?.code;
+      if (!rubro) continue;
       const balance = accountBalanceFromTotals(
         acc.accountType,
         Number(g._sum.debit ?? 0),
         Number(g._sum.credit ?? 0),
       );
-      balanceByAccount.set(g.accountId, roundPenAmount(balance));
+      byRubro.set(rubro, roundPenAmount((byRubro.get(rubro) ?? 0) + balance));
     }
-
-    for (const [accountId, invBalance] of inventoryBalanceByAccount) {
-      balanceByAccount.set(accountId, invBalance);
-      if (!accountMap.has(accountId)) {
-        const acc = inventoryItems.find(
-          (i) => i.accountId === accountId,
-        )?.account;
-        if (acc) accountMap.set(accountId, acc);
-      }
-    }
-
-    const snapshotRows: {
-      applicationId: string;
-      periodId: string;
-      accountId: string;
-      accountCode: string;
-      accountName: string;
-      balance: number;
-    }[] = [];
-
-    const lines: string[] = [];
-    for (const [accountId, balance] of balanceByAccount) {
-      const acc = accountMap.get(accountId);
-      if (!acc) continue;
-      if (Math.abs(balance) < 0.005) continue;
-
-      snapshotRows.push({
-        applicationId: ctx.applicationId,
-        periodId: ctx.periodId,
-        accountId: acc.id,
-        accountCode: acc.code,
-        accountName: acc.name,
-        balance: roundPenAmount(balance),
-      });
-
-      lines.push(
-        pleJoin([
-          'M',
-          acc.code,
-          acc.name,
-          acc.accountType,
-          pleFormatAmount(balance),
-        ]),
-      );
-    }
-
-    lines.sort((a, b) => a.localeCompare(b));
-
-    if (snapshotRows.length > 0) {
-      await this.prisma.contabilidadInventoryBalanceSnapshot.deleteMany({
-        where: { applicationId: ctx.applicationId, periodId: ctx.periodId },
-      });
-      await this.prisma.contabilidadInventoryBalanceSnapshot.createMany({
-        data: snapshotRows.map((row) => ({
-          applicationId: row.applicationId,
-          periodId: row.periodId,
-          accountId: row.accountId,
-          accountCode: row.accountCode,
-          accountName: row.accountName,
-          balance: row.balance,
-        })),
-      });
-    } else {
+    issues.push({
+      severity: 'warning',
+      bookCode: CONTABILIDAD_PLE_BOOK_CODE.INVENTARIOS_BALANCES,
+      code: 'RUBROS_TO_VERIFY',
+      message:
+        'Los códigos de rubro del formato 3.1 son referenciales: verifíquelos con la tabla 34 antes de presentar.',
+    });
+    if (ctx.month !== 12) {
       issues.push({
         severity: 'warning',
         bookCode: CONTABILIDAD_PLE_BOOK_CODE.INVENTARIOS_BALANCES,
-        code: 'NO_BALANCES',
-        message: 'No hay saldos de activo, pasivo o patrimonio para el periodo',
+        code: 'NOT_YEAR_END',
+        message:
+          'El formato 3.1 se presenta al 31 de diciembre (oportunidad 01); este archivo es referencial.',
       });
     }
-
-    return lines;
+    const period = pleClosingPeriod(ctx.year, ctx.month);
+    return [...byRubro.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([itemCode, balance]) => ({
+        period,
+        catalogCode: '01',
+        itemCode,
+        balance,
+        status: CONTABILIDAD_PLE_STATUS.PERIOD,
+      }));
   }
 
-  private async buildRegistroVentas(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const rows = await this.collectSalesRegistroRows(ctx);
-    const lines: string[] = [];
-    let lineNumber = 2;
-
-    for (const row of rows) {
-      const linePreview = pleJoin([
-        'M',
-        pleFormatDate(row.issueDate),
-        row.documentType,
-        row.series,
-        row.number,
-        row.counterpartyRuc,
-      ]);
-      const ctxLabel = `${row.documentType} ${row.series}-${row.number}`;
-      pushIssue(
-        issues,
-        pleValidateIsoDate(
-          row.issueDate,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      issues.push(
-        ...pleValidateCorrelativo(
-          row.series,
-          row.number,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      pushIssue(
-        issues,
-        pleValidateRuc(
-          row.counterpartyRuc,
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      pushIssue(
-        issues,
-        pleValidateFieldLength(
-          row.counterpartyName,
-          PLE_FIELD_LIMITS.BUSINESS_NAME,
-          'Razón social cliente',
-          CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-
-      lines.push(
-        pleJoin([
-          'M',
-          pleFormatDate(row.issueDate),
-          row.documentType,
-          row.series,
-          row.number,
-          row.counterpartyRuc,
-          row.counterpartyName,
-          row.taxAffectation,
-          pleFormatAmount(row.taxableBase),
-          pleFormatAmount(row.igvAmount),
-          pleFormatAmount(row.totalAmount),
-          row.modifiedDocRef ?? '',
-          row.status,
-        ]),
-      );
-      lineNumber += 1;
-    }
-    return lines;
-  }
-
-  private async buildCajaBancos(ctx: PeriodCtx): Promise<string[]> {
-    const movements = await this.prisma.contabilidadTreasuryMovement.findMany({
-      where: { applicationId: ctx.applicationId, periodId: ctx.periodId },
-      include: {
-        cashBox: { select: { code: true } },
-        bankAccount: { select: { code: true, bankName: true } },
-        offsetAccount: { select: { code: true } },
+  /**
+   * 13.1: kárdex valorizado de los movimientos vigentes (los anulados no
+   * cuentan), con saldo inicial por existencia y los datos del documento y
+   * tipo de operación (tabla 12) de cada movimiento.
+   */
+  private async inventoryRows(ctx: PeriodCtx): Promise<PleRow[]> {
+    const endDate = new Date(Date.UTC(ctx.year, ctx.month, 0));
+    const items = await this.prisma.contabilidadInventoryItem.findMany({
+      where: {
+        applicationId: ctx.applicationId,
+        legalEntityId: ctx.legalEntityId,
+      },
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        unit: true,
+        stockType: true,
+        costMethod: true,
+      },
+      orderBy: [{ code: 'asc' }],
+    });
+    if (!items.length) return [];
+    const movements = await this.prisma.contabilidadInventoryMovement.findMany({
+      where: {
+        applicationId: ctx.applicationId,
+        itemId: { in: items.map((i) => i.id) },
+        status: CONTABILIDAD_INVENTORY_MOVEMENT_STATUS.ACTIVE,
+        movementDate: { lte: endDate },
+      },
+      select: {
+        id: true,
+        itemId: true,
+        movementDate: true,
+        movementType: true,
+        quantity: true,
+        unitCost: true,
+        reason: true,
+        operationType: true,
+        documentType: true,
+        documentSeries: true,
+        documentNumber: true,
       },
       orderBy: [{ movementDate: 'asc' }, { createdAt: 'asc' }],
     });
-
-    return movements.map((mov) =>
-      pleJoin([
-        'M',
-        pleFormatDate(formatDateOnly(mov.movementDate)),
-        mov.movementType === CONTABILIDAD_TREASURY_MOVEMENT_TYPE.IN
-          ? 'INGRESO'
-          : 'EGRESO',
-        mov.sourceType,
-        mov.cashBox?.code ?? '',
-        mov.bankAccount?.code ?? '',
-        mov.bankAccount?.bankName ?? '',
-        mov.offsetAccount?.code ?? '',
-        pleFormatAmount(mov.amount),
-        mov.description,
-      ]),
-    );
-  }
-
-  private async buildLibroDiarioSimplificado(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const entries = await this.prisma.contabilidadJournalEntry.findMany({
-      where: {
-        applicationId: ctx.applicationId,
-        periodId: ctx.periodId,
-        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-      },
-      orderBy: [{ entryDate: 'asc' }, { entryNumber: 'asc' }],
-    });
-
-    return entries.map((entry, idx) => {
-      const lineNumber = idx + 2;
-      const linePreview = pleJoin([
-        'M',
-        entry.entryNumber,
-        pleFormatDate(formatDateOnly(entry.entryDate)),
-      ]);
-      if (
-        roundPenAmount(Number(entry.totalDebit)) !==
-        roundPenAmount(Number(entry.totalCredit))
-      ) {
-        issues.push({
-          severity: 'error',
-          bookCode: CONTABILIDAD_PLE_BOOK_CODE.LIBRO_DIARIO_SIMPLIFICADO,
-          code: 'UNBALANCED_ENTRY',
-          message: `Asiento ${entry.entryNumber} no cuadra`,
-          lineNumber,
-          linePreview,
-        });
-      }
-      return pleJoin([
-        'M',
-        entry.entryNumber,
-        pleFormatDate(formatDateOnly(entry.entryDate)),
-        pleFormatAmount(entry.totalDebit),
-        pleFormatAmount(entry.totalCredit),
-        entry.description,
-      ]);
-    });
-  }
-
-  private async buildDetalleLibroDiario(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const entries = await this.prisma.contabilidadJournalEntry.findMany({
-      where: {
-        applicationId: ctx.applicationId,
-        periodId: ctx.periodId,
-        status: CONTABILIDAD_JOURNAL_STATUS.POSTED,
-      },
-      include: {
-        lines: {
-          orderBy: { lineNumber: 'asc' },
-          include: { account: { select: { code: true } } },
-        },
-      },
-      orderBy: [{ entryDate: 'asc' }, { entryNumber: 'asc' }],
-    });
-
-    const lines: string[] = [];
-    let lineNumber = 2;
-    for (const entry of entries) {
-      for (const line of entry.lines) {
-        const linePreview = pleJoin([
-          'M',
-          entry.entryNumber,
-          line.lineNumber,
-          line.account.code,
-        ]);
-        if (!line.account.code) {
-          issues.push({
-            severity: 'error',
-            bookCode: CONTABILIDAD_PLE_BOOK_CODE.DETALLE_LIBRO_DIARIO,
-            code: 'MISSING_ACCOUNT',
-            message: `Línea sin cuenta en asiento ${entry.entryNumber}`,
-            lineNumber,
-            linePreview,
-          });
-        }
-        lines.push(
-          pleJoin([
-            'M',
-            entry.entryNumber,
-            pleFormatDate(formatDateOnly(entry.entryDate)),
-            line.lineNumber,
-            line.account.code,
-            line.auxiliaryRuc ?? '',
-            pleFormatAmount(line.debit),
-            pleFormatAmount(line.credit),
-            line.description ?? entry.description,
-          ]),
-        );
-        lineNumber += 1;
-      }
+    const byItem = new Map<string, Format131MovementInput[]>();
+    for (const m of movements) {
+      const list = byItem.get(m.itemId) ?? [];
+      list.push(
+        toFormat131Movement({
+          id: m.id,
+          movementDate: formatDateOnly(m.movementDate),
+          movementType: m.movementType,
+          quantity: Number(m.quantity),
+          unitCost: Number(m.unitCost),
+          reason: m.reason,
+          operationType: m.operationType,
+          documentType: m.documentType,
+          documentSeries: m.documentSeries,
+          documentNumber: m.documentNumber,
+        }),
+      );
+      byItem.set(m.itemId, list);
     }
-    return lines;
+    const lines = buildFormat131Lines({
+      year: ctx.year,
+      month: ctx.month,
+      items: items.map((i) => ({ ...i, movements: byItem.get(i.id) ?? [] })),
+    });
+    return format131PleRows(lines);
   }
 
-  private async buildRegistroComprasNcNd(
+  private salesPleRow(ctx: PeriodCtx, r: RegisterRow, idx: number): PleRow {
+    return {
+      period: plePeriod(ctx.year, ctx.month),
+      cuo: r.id.replace(/-/g, '').slice(0, 40),
+      correlative: `M${idx + 1}`,
+      issueDate: r.issueDate,
+      dueDate: r.dueDate ?? '',
+      voucherType: r.docType,
+      voucherSeries: r.series,
+      voucherNumber: r.number,
+      voucherNumberEnd: '',
+      customerDocType: r.counterpartyDocType,
+      customerDocNumber: r.counterpartyDoc,
+      customerName: r.counterpartyName,
+      exportValue: 0,
+      taxableBase: r.taxAffectation === 'TAXABLE' ? r.taxableBase : 0,
+      taxableBaseDiscount: 0,
+      igv: r.igv,
+      igvDiscount: 0,
+      exemptAmount: r.taxAffectation === 'EXEMPT' ? r.taxableBase : 0,
+      nonTaxableAmount: r.taxAffectation === 'NON_TAXABLE' ? r.taxableBase : 0,
+      isc: 0,
+      ivapBase: 0,
+      ivap: 0,
+      icbper: 0,
+      otherTaxes: 0,
+      total: r.total,
+      currency: r.currency,
+      exchangeRate: r.exchangeRate ?? 1,
+      modifiedDate: r.modified?.date ?? '',
+      modifiedType: r.modified?.type ?? '',
+      modifiedSeries: r.modified?.series ?? '',
+      modifiedNumber: r.modified?.number ?? '',
+      contractId: '',
+      error1: '',
+      paymentMeansIndicator: '',
+      status: CONTABILIDAD_PLE_STATUS.PERIOD,
+    };
+  }
+
+  private purchasePleRow(ctx: PeriodCtx, r: RegisterRow, idx: number): PleRow {
+    return {
+      period: plePeriod(ctx.year, ctx.month),
+      cuo: r.id.replace(/-/g, '').slice(0, 40),
+      correlative: `M${idx + 1}`,
+      issueDate: r.issueDate,
+      dueDate: r.dueDate ?? '',
+      voucherType: r.docType,
+      voucherSeries: r.series,
+      damYear: '',
+      voucherNumber: r.number,
+      voucherNumberEnd: '',
+      supplierDocType: r.counterpartyDocType,
+      supplierDocNumber: r.counterpartyDoc,
+      supplierName: r.counterpartyName,
+      baseDg: r.taxAffectation === 'TAXABLE' && !r.noCredit ? r.taxableBase : 0,
+      igvDg: r.noCredit ? 0 : r.igv,
+      baseDgng: 0,
+      igvDgng: 0,
+      baseDng: 0,
+      igvDng: 0,
+      nonTaxedValue:
+        r.taxAffectation !== 'TAXABLE' || r.noCredit
+          ? roundPenAmount(r.total - (r.noCredit ? 0 : r.igv))
+          : 0,
+      isc: 0,
+      icbper: 0,
+      otherTaxes: 0,
+      total: r.total,
+      currency: r.currency,
+      exchangeRate: r.exchangeRate ?? 1,
+      modifiedDate: r.modified?.date ?? '',
+      modifiedType: r.modified?.type ?? '',
+      modifiedSeries: r.modified?.series ?? '',
+      modifiedDamCode: '',
+      modifiedNumber: r.modified?.number ?? '',
+      detractionDate: r.detraction?.date ?? '',
+      detractionNumber: r.detraction?.number ?? '',
+      retentionMark: '',
+      goodsClassification: '',
+      contractId: '',
+      error1: '',
+      error2: '',
+      error3: '',
+      error4: '',
+      paymentMeansIndicator: '',
+      // Estado 8.1: 1 con derecho a crédito fiscal en el periodo; 0 sin derecho.
+      status: r.noCredit ? '0' : CONTABILIDAD_PLE_STATUS.PERIOD,
+    };
+  }
+
+  private async collectSalesRows(
     ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const rows = (await this.collectPurchaseRegistroRows(ctx)).filter(
-      (r) =>
-        r.documentType === CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE ||
-        r.documentType === CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
-    );
-    return this.mapPurchaseRegistroLines(
-      rows,
-      CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_COMPLEMENTARIO,
-      issues,
-    );
-  }
-
-  private async buildRegistroComprasNoGravadas(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const rows = (await this.collectPurchaseRegistroRows(ctx)).filter(
-      (r) =>
-        r.taxAffectation === CONTABILIDAD_PURCHASE_TAX_AFFECTATION.EXEMPT ||
-        r.taxAffectation === CONTABILIDAD_PURCHASE_TAX_AFFECTATION.NON_TAXABLE,
-    );
-    return this.mapPurchaseRegistroLines(
-      rows,
-      CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_COMPRAS_NO_GRAVADAS,
-      issues,
-    );
-  }
-
-  private async buildRegistroVentasNcNd(
-    ctx: PeriodCtx,
-    issues: ContabilidadPleValidationIssue[],
-  ): Promise<string[]> {
-    const rows = (await this.collectSalesRegistroRows(ctx)).filter(
-      (r) =>
-        r.documentType === CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE ||
-        r.documentType === CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
-    );
-    return this.mapSalesRegistroLines(
-      rows,
-      CONTABILIDAD_PLE_BOOK_CODE.REGISTRO_VENTAS_COMPLEMENTARIO,
-      issues,
-    );
-  }
-
-  private mapPurchaseRegistroLines(
-    rows: PurchaseRegistroRow[],
-    bookCode: string,
-    issues: ContabilidadPleValidationIssue[],
-  ): string[] {
-    const lines: string[] = [];
-    let lineNumber = 2;
-    for (const row of rows) {
-      const ctxLabel = `${row.documentType} ${row.series}-${row.number}`;
-      const linePreview = pleJoin([
-        'M',
-        pleFormatDate(row.issueDate),
-        row.series,
-        row.number,
-      ]);
-      pushIssue(
-        issues,
-        pleValidateRuc(
-          row.counterpartyRuc,
-          bookCode,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      lines.push(
-        pleJoin([
-          'M',
-          pleFormatDate(row.issueDate),
-          row.documentType,
-          row.series,
-          row.number,
-          row.counterpartyRuc,
-          row.counterpartyName,
-          row.taxAffectation,
-          pleFormatAmount(row.taxableBase),
-          pleFormatAmount(row.igvAmount),
-          pleFormatAmount(row.totalAmount),
-          row.modifiedDocRef ?? '',
-          row.status,
-        ]),
-      );
-      lineNumber += 1;
-    }
-    return lines;
-  }
-
-  private mapSalesRegistroLines(
-    rows: SalesRegistroRow[],
-    bookCode: string,
-    issues: ContabilidadPleValidationIssue[],
-  ): string[] {
-    const lines: string[] = [];
-    let lineNumber = 2;
-    for (const row of rows) {
-      const ctxLabel = `${row.documentType} ${row.series}-${row.number}`;
-      const linePreview = pleJoin([
-        'M',
-        pleFormatDate(row.issueDate),
-        row.series,
-        row.number,
-      ]);
-      pushIssue(
-        issues,
-        pleValidateRuc(
-          row.counterpartyRuc,
-          bookCode,
-          ctxLabel,
-          lineNumber,
-          linePreview,
-        ),
-      );
-      lines.push(
-        pleJoin([
-          'M',
-          pleFormatDate(row.issueDate),
-          row.documentType,
-          row.series,
-          row.number,
-          row.counterpartyRuc,
-          row.counterpartyName,
-          row.taxAffectation,
-          pleFormatAmount(row.taxableBase),
-          pleFormatAmount(row.igvAmount),
-          pleFormatAmount(row.totalAmount),
-          row.modifiedDocRef ?? '',
-          row.status,
-        ]),
-      );
-      lineNumber += 1;
-    }
-    return lines;
-  }
-
-  private async collectPurchaseRegistroRows(
-    ctx: PeriodCtx,
-  ): Promise<PurchaseRegistroRow[]> {
-    const [invoices, creditNotes, debitNotes] = await Promise.all([
-      this.prisma.contabilidadPurchaseInvoice.findMany({
-        where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_PURCHASE_STATUS.CANCELLED },
+    options?: { includeCancelled?: boolean },
+  ): Promise<RegisterRow[]> {
+    const where = { applicationId: ctx.applicationId, periodId: ctx.periodId };
+    const withCancelled = Boolean(options?.includeCancelled);
+    const noteInclude = {
+      customer: { select: { ruc: true, businessName: true } },
+      invoice: {
+        select: {
+          documentType: true,
+          series: true,
+          number: true,
+          issueDate: true,
+          currencyCode: true,
+          exchangeRate: true,
+          taxAffectation: true,
         },
-        include: { supplier: { select: { ruc: true, businessName: true } } },
-      }),
-      this.prisma.contabilidadPurchaseCreditNote.findMany({
-        where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_PURCHASE_CREDIT_NOTE_STATUS.CANCELLED },
-        },
-        include: {
-          supplier: { select: { ruc: true, businessName: true } },
-          invoice: {
-            select: { documentType: true, series: true, number: true },
-          },
-        },
-      }),
-      this.prisma.contabilidadPurchaseDebitNote.findMany({
-        where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_PURCHASE_DEBIT_NOTE_STATUS.CANCELLED },
-        },
-        include: {
-          supplier: { select: { ruc: true, businessName: true } },
-          invoice: {
-            select: { documentType: true, series: true, number: true },
-          },
-        },
-      }),
-    ]);
-
-    const rows: PurchaseRegistroRow[] = [
-      ...invoices.map((inv) => ({
-        issueDate: formatDateOnly(inv.issueDate),
-        documentType: this.mapPurchaseDocumentType(inv.documentType),
-        series: inv.series,
-        number: inv.number,
-        counterpartyRuc: inv.supplier.ruc,
-        counterpartyName: inv.supplier.businessName,
-        taxAffectation: inv.taxAffectation,
-        taxableBase: Number(inv.taxableBase),
-        igvAmount: Number(inv.igvAmount),
-        totalAmount: Number(inv.totalAmount),
-        detraccionAmount: Number(inv.detraccionAmount),
-        modifiedDocRef: '',
-        status: inv.status,
-        sortKey: `${formatDateOnly(inv.issueDate)}|${inv.series}|${inv.number}`,
-      })),
-      ...creditNotes.map((nc) => ({
-        issueDate: formatDateOnly(nc.issueDate),
-        documentType: CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE,
-        series: nc.series,
-        number: nc.number,
-        counterpartyRuc: nc.supplier.ruc,
-        counterpartyName: nc.supplier.businessName,
-        taxAffectation: CONTABILIDAD_PURCHASE_TAX_AFFECTATION.TAXABLE,
-        taxableBase: Number(nc.taxableBase),
-        igvAmount: Number(nc.igvAmount),
-        totalAmount: Number(nc.totalAmount),
-        detraccionAmount: 0,
-        modifiedDocRef: nc.invoice
-          ? `${nc.invoice.series}-${nc.invoice.number}`
-          : '',
-        status: nc.status,
-        sortKey: `${formatDateOnly(nc.issueDate)}|${nc.series}|${nc.number}`,
-      })),
-      ...debitNotes.map((nd) => ({
-        issueDate: formatDateOnly(nd.issueDate),
-        documentType: CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
-        series: nd.series,
-        number: nd.number,
-        counterpartyRuc: nd.supplier.ruc,
-        counterpartyName: nd.supplier.businessName,
-        taxAffectation: CONTABILIDAD_PURCHASE_TAX_AFFECTATION.TAXABLE,
-        taxableBase: Number(nd.taxableBase),
-        igvAmount: Number(nd.igvAmount),
-        totalAmount: Number(nd.totalAmount),
-        detraccionAmount: 0,
-        modifiedDocRef: nd.invoice
-          ? `${nd.invoice.series}-${nd.invoice.number}`
-          : '',
-        status: nd.status,
-        sortKey: `${formatDateOnly(nd.issueDate)}|${nd.series}|${nd.number}`,
-      })),
-    ];
-
-    return rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
-  }
-
-  private async collectSalesRegistroRows(
-    ctx: PeriodCtx,
-  ): Promise<SalesRegistroRow[]> {
+      },
+    } as const;
     const [invoices, creditNotes, debitNotes] = await Promise.all([
       this.prisma.contabilidadSalesInvoice.findMany({
         where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_SALES_STATUS.CANCELLED },
+          ...where,
+          ...(withCancelled
+            ? {}
+            : { status: { not: CONTABILIDAD_SALES_STATUS.CANCELLED } }),
         },
         include: { customer: { select: { ruc: true, businessName: true } } },
       }),
       this.prisma.contabilidadSalesCreditNote.findMany({
         where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_SALES_CREDIT_NOTE_STATUS.CANCELLED },
+          ...where,
+          ...(withCancelled
+            ? {}
+            : {
+                status: {
+                  not: CONTABILIDAD_SALES_CREDIT_NOTE_STATUS.CANCELLED,
+                },
+              }),
         },
-        include: {
-          customer: { select: { ruc: true, businessName: true } },
-          invoice: {
-            select: { documentType: true, series: true, number: true },
-          },
-        },
+        include: noteInclude,
       }),
       this.prisma.contabilidadSalesDebitNote.findMany({
         where: {
-          applicationId: ctx.applicationId,
-          periodId: ctx.periodId,
-          status: { not: CONTABILIDAD_SALES_DEBIT_NOTE_STATUS.CANCELLED },
+          ...where,
+          ...(withCancelled
+            ? {}
+            : {
+                status: { not: CONTABILIDAD_SALES_DEBIT_NOTE_STATUS.CANCELLED },
+              }),
         },
-        include: {
-          customer: { select: { ruc: true, businessName: true } },
-          invoice: {
-            select: { documentType: true, series: true, number: true },
-          },
-        },
+        include: noteInclude,
       }),
     ]);
-
-    const rows: SalesRegistroRow[] = [
+    const rows: RegisterRow[] = [
       ...invoices.map((inv) => ({
+        id: inv.id,
         issueDate: formatDateOnly(inv.issueDate),
-        documentType: this.mapSalesDocumentType(inv.documentType),
+        dueDate: inv.dueDate ? formatDateOnly(inv.dueDate) : null,
+        docType:
+          SALES_DOC_TYPE[inv.documentType] ??
+          CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
         series: inv.series,
         number: inv.number,
-        counterpartyRuc: inv.customer.ruc,
+        counterpartyDocType: docIdentityType(inv.customer.ruc),
+        counterpartyDoc: inv.customer.ruc,
         counterpartyName: inv.customer.businessName,
         taxAffectation: inv.taxAffectation,
         taxableBase: Number(inv.taxableBase),
-        igvAmount: Number(inv.igvAmount),
-        totalAmount: Number(inv.totalAmount),
-        modifiedDocRef: '',
-        status: inv.status,
-        sortKey: `${formatDateOnly(inv.issueDate)}|${inv.series}|${inv.number}`,
+        igv: Number(inv.igvAmount),
+        ipm: Number(inv.ipmAmount ?? 0),
+        total: Number(inv.totalAmount),
+        status:
+          inv.status === CONTABILIDAD_SALES_STATUS.CANCELLED
+            ? 'CANCELLED'
+            : 'ACTIVE',
+        kind: 'INVOICE' as const,
+        currency: inv.currencyCode,
+        exchangeRate: inv.exchangeRate ? Number(inv.exchangeRate) : null,
+        modified: null,
+        noCredit: false,
+        detraction: null,
       })),
-      ...creditNotes.map((nc) => ({
-        issueDate: formatDateOnly(nc.issueDate),
-        documentType: CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE,
-        series: nc.series,
-        number: nc.number,
-        counterpartyRuc: nc.customer.ruc,
-        counterpartyName: nc.customer.businessName,
-        taxAffectation: CONTABILIDAD_SALES_TAX_AFFECTATION.TAXABLE,
-        taxableBase: Number(nc.taxableBase),
-        igvAmount: Number(nc.igvAmount),
-        totalAmount: Number(nc.totalAmount),
-        modifiedDocRef: nc.invoice
-          ? `${nc.invoice.series}-${nc.invoice.number}`
-          : '',
-        status: nc.status,
-        sortKey: `${formatDateOnly(nc.issueDate)}|${nc.series}|${nc.number}`,
-      })),
-      ...debitNotes.map((nd) => ({
-        issueDate: formatDateOnly(nd.issueDate),
-        documentType: CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
-        series: nd.series,
-        number: nd.number,
-        counterpartyRuc: nd.customer.ruc,
-        counterpartyName: nd.customer.businessName,
-        taxAffectation: CONTABILIDAD_SALES_TAX_AFFECTATION.TAXABLE,
-        taxableBase: Number(nd.taxableBase),
-        igvAmount: Number(nd.igvAmount),
-        totalAmount: Number(nd.totalAmount),
-        modifiedDocRef: nd.invoice
-          ? `${nd.invoice.series}-${nd.invoice.number}`
-          : '',
-        status: nd.status,
-        sortKey: `${formatDateOnly(nd.issueDate)}|${nd.series}|${nd.number}`,
-      })),
+      ...[
+        ...creditNotes.map((n) => ({ n, credit: true })),
+        ...debitNotes.map((n) => ({ n, credit: false })),
+      ].map(({ n, credit }) => {
+        return {
+          id: n.id,
+          issueDate: formatDateOnly(n.issueDate),
+          dueDate: null,
+          docType: credit
+            ? CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE
+            : CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
+          series: n.series,
+          number: n.number,
+          counterpartyDocType: docIdentityType(n.customer.ruc),
+          counterpartyDoc: n.customer.ruc,
+          counterpartyName: n.customer.businessName,
+          taxAffectation:
+            n.taxAffectation || n.invoice?.taxAffectation || 'TAXABLE',
+          taxableBase: signedNoteAmount(Number(n.taxableBase), credit),
+          igv: signedNoteAmount(Number(n.igvAmount), credit),
+          ipm: signedNoteAmount(Number(n.ipmAmount ?? 0), credit),
+          total: signedNoteAmount(Number(n.totalAmount), credit),
+          status: n.status === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE',
+          kind: credit ? ('CREDIT_NOTE' as const) : ('DEBIT_NOTE' as const),
+          currency: n.currencyCode || n.invoice?.currencyCode || 'PEN',
+          exchangeRate: n.exchangeRate
+            ? Number(n.exchangeRate)
+            : n.invoice?.exchangeRate
+              ? Number(n.invoice.exchangeRate)
+              : null,
+          modified: n.invoice
+            ? {
+                date: formatDateOnly(n.invoice.issueDate),
+                type:
+                  SALES_DOC_TYPE[n.invoice.documentType] ??
+                  CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
+                series: n.invoice.series,
+                number: n.invoice.number,
+              }
+            : null,
+          noCredit: false,
+          detraction: null,
+        };
+      }),
     ];
-
-    return rows.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+    return rows.sort((a, b) =>
+      `${a.issueDate}|${a.docType}|${a.series}|${a.number}`.localeCompare(
+        `${b.issueDate}|${b.docType}|${b.series}|${b.number}`,
+      ),
+    );
   }
 
-  private mapPurchaseDocumentType(documentType: string): string {
-    const upper = documentType.toUpperCase();
-    if (upper.includes('CREDIT') || upper === 'NC')
-      return CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE;
-    if (upper.includes('DEBIT') || upper === 'ND')
-      return CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE;
-    return CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA;
+  private async collectPurchaseRows(
+    ctx: PeriodCtx,
+    options?: { includeCancelled?: boolean },
+  ): Promise<RegisterRow[]> {
+    const where = { applicationId: ctx.applicationId, periodId: ctx.periodId };
+    const withCancelled = Boolean(options?.includeCancelled);
+    const noteInclude = {
+      supplier: { select: { ruc: true, businessName: true } },
+      invoice: {
+        select: {
+          hasIgvCredit: true,
+          documentType: true,
+          series: true,
+          number: true,
+          issueDate: true,
+          currencyCode: true,
+          exchangeRate: true,
+          taxAffectation: true,
+        },
+      },
+    } as const;
+    const [invoices, creditNotes, debitNotes] = await Promise.all([
+      this.prisma.contabilidadPurchaseInvoice.findMany({
+        where: {
+          ...where,
+          ...(withCancelled
+            ? {}
+            : { status: { not: CONTABILIDAD_PURCHASE_STATUS.CANCELLED } }),
+          // Los no domiciliados van en el RCE (CC 00) / 8.2, no aquí.
+          supplier: { isNonDomiciled: false },
+        },
+        include: {
+          supplier: { select: { ruc: true, businessName: true } },
+          detracciones: {
+            select: {
+              certificateNumber: true,
+              paidAt: true,
+              operationDate: true,
+            },
+            take: 1,
+          },
+        },
+      }),
+      this.prisma.contabilidadPurchaseCreditNote.findMany({
+        where: {
+          ...where,
+          ...(withCancelled
+            ? {}
+            : {
+                status: {
+                  not: CONTABILIDAD_PURCHASE_CREDIT_NOTE_STATUS.CANCELLED,
+                },
+              }),
+        },
+        include: noteInclude,
+      }),
+      this.prisma.contabilidadPurchaseDebitNote.findMany({
+        where: {
+          ...where,
+          ...(withCancelled
+            ? {}
+            : {
+                status: {
+                  not: CONTABILIDAD_PURCHASE_DEBIT_NOTE_STATUS.CANCELLED,
+                },
+              }),
+        },
+        include: noteInclude,
+      }),
+    ]);
+    const rows: RegisterRow[] = [
+      ...invoices.map((inv) => {
+        const det = inv.detracciones[0];
+        return {
+          id: inv.id,
+          issueDate: formatDateOnly(inv.issueDate),
+          dueDate: inv.dueDate ? formatDateOnly(inv.dueDate) : null,
+          docType:
+            PURCHASE_DOC_TYPE[inv.documentType] ??
+            CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
+          series: inv.series,
+          number: inv.number,
+          counterpartyDocType: docIdentityType(inv.supplier.ruc),
+          counterpartyDoc: inv.supplier.ruc,
+          counterpartyName: inv.supplier.businessName,
+          taxAffectation: inv.taxAffectation,
+          taxableBase: Number(inv.taxableBase),
+          igv: Number(inv.igvAmount),
+          ipm: Number(inv.ipmAmount ?? 0),
+          total: Number(inv.totalAmount),
+          status:
+            inv.status === CONTABILIDAD_PURCHASE_STATUS.CANCELLED
+              ? 'CANCELLED'
+              : 'ACTIVE',
+          kind: 'INVOICE' as const,
+          currency: inv.currencyCode,
+          exchangeRate: inv.exchangeRate ? Number(inv.exchangeRate) : null,
+          modified: null,
+          noCredit: purchaseWithoutCredit(inv),
+          detraction: det
+            ? {
+                date: formatDateOnly(det.paidAt ?? det.operationDate),
+                number: det.certificateNumber,
+              }
+            : null,
+        };
+      }),
+      ...[
+        ...creditNotes.map((n) => ({ n, credit: true })),
+        ...debitNotes.map((n) => ({ n, credit: false })),
+      ].map(({ n, credit }) => {
+        return {
+          id: n.id,
+          issueDate: formatDateOnly(n.issueDate),
+          dueDate: null,
+          docType: credit
+            ? CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE
+            : CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE,
+          series: n.series,
+          number: n.number,
+          counterpartyDocType: docIdentityType(n.supplier.ruc),
+          counterpartyDoc: n.supplier.ruc,
+          counterpartyName: n.supplier.businessName,
+          taxAffectation:
+            n.taxAffectation || n.invoice?.taxAffectation || 'TAXABLE',
+          taxableBase: signedNoteAmount(Number(n.taxableBase), credit),
+          igv: signedNoteAmount(Number(n.igvAmount), credit),
+          ipm: signedNoteAmount(Number(n.ipmAmount ?? 0), credit),
+          total: signedNoteAmount(Number(n.totalAmount), credit),
+          status: n.status === 'CANCELLED' ? 'CANCELLED' : 'ACTIVE',
+          kind: credit ? ('CREDIT_NOTE' as const) : ('DEBIT_NOTE' as const),
+          currency: n.currencyCode || n.invoice?.currencyCode || 'PEN',
+          exchangeRate: n.exchangeRate
+            ? Number(n.exchangeRate)
+            : n.invoice?.exchangeRate
+              ? Number(n.invoice.exchangeRate)
+              : null,
+          modified: n.invoice
+            ? {
+                date: formatDateOnly(n.invoice.issueDate),
+                type:
+                  PURCHASE_DOC_TYPE[n.invoice.documentType] ??
+                  CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA,
+                series: n.invoice.series,
+                number: n.invoice.number,
+              }
+            : null,
+          // La nota sigue al comprobante: sin crédito fiscal si el original no lo tiene.
+          noCredit: n.invoice ? purchaseWithoutCredit(n.invoice) : false,
+          detraction: null,
+        };
+      }),
+    ];
+    return rows.sort((a, b) =>
+      `${a.issueDate}|${a.docType}|${a.series}|${a.number}`.localeCompare(
+        `${b.issueDate}|${b.docType}|${b.series}|${b.number}`,
+      ),
+    );
   }
-
-  private mapSalesDocumentType(documentType: string): string {
-    const upper = documentType.toUpperCase();
-    if (upper.includes('CREDIT') || upper === 'NC')
-      return CONTABILIDAD_SUNAT_DOC_TYPE.CREDIT_NOTE;
-    if (upper.includes('DEBIT') || upper === 'ND')
-      return CONTABILIDAD_SUNAT_DOC_TYPE.DEBIT_NOTE;
-    if (upper.includes('BOLETA') || upper === '03') return '03';
-    return CONTABILIDAD_SUNAT_DOC_TYPE.FACTURA;
-  }
-}
-
-interface PurchaseRegistroRow {
-  issueDate: string;
-  documentType: string;
-  series: string;
-  number: string;
-  counterpartyRuc: string;
-  counterpartyName: string;
-  taxAffectation: string;
-  taxableBase: number;
-  igvAmount: number;
-  totalAmount: number;
-  detraccionAmount: number;
-  modifiedDocRef: string;
-  status: string;
-  sortKey: string;
-}
-
-interface SalesRegistroRow {
-  issueDate: string;
-  documentType: string;
-  series: string;
-  number: string;
-  counterpartyRuc: string;
-  counterpartyName: string;
-  taxAffectation: string;
-  taxableBase: number;
-  igvAmount: number;
-  totalAmount: number;
-  modifiedDocRef: string;
-  status: string;
-  sortKey: string;
 }

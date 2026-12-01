@@ -1,6 +1,22 @@
 import { Injectable } from '@nestjs/common';
-import { todayDateOnlyLima } from '../../../../shared/domain/utils/peru-date.util';
-import type { CpeSalesInvoiceEmitContext } from '../../domain/repositories/contabilidad-cpe.repository';
+import { CONTABILIDAD_CPE_DOCUMENT_TYPE_CODE } from '../../domain/constants/contabilidad-cpe.defaults';
+import type {
+  CpeSalesInvoiceEmitContext,
+  CpeSalesNoteEmitContext,
+} from '../../domain/repositories/contabilidad-cpe.repository';
+import {
+  buildInvoiceUbl,
+  buildNoteUbl,
+  computeCpeTotals,
+  inferCustomerDocType,
+  type CpeBuildResult,
+  type CpeDetraccionInfo,
+  type CpeInvoiceDocument,
+  type CpeLine,
+  type CpeNoteDocument,
+  type CpeParty,
+} from '../../domain/utils/contabilidad-cpe-ubl.util';
+import { roundPenAmount } from '../../domain/utils/contabilidad-journal-amounts';
 
 export interface CpeUblInvoicePayload {
   invoiceTypeCode: string;
@@ -16,17 +32,115 @@ export interface CpeUblInvoicePayload {
   igvAmount: string;
   totalAmount: string;
   taxAffectation: string;
+  igvPercent: number;
+  operationType: string;
+}
+
+function issuerParty(ctx: {
+  issuerRuc: string;
+  issuerLegalName: string;
+  issuerTradeName: string | null;
+  issuerAddress: string;
+  issuerUbigeo: string | null;
+}): CpeParty {
+  return {
+    docType: '6',
+    docNumber: ctx.issuerRuc,
+    name: ctx.issuerLegalName,
+    tradeName: ctx.issuerTradeName,
+    address: ctx.issuerAddress,
+    ubigeo: ctx.issuerUbigeo,
+  };
+}
+
+/** Línea única que representa el comprobante (los comprobantes contables no tienen ítems). */
+function singleLine(
+  description: string,
+  base: number,
+  affectation: string,
+): CpeLine {
+  return {
+    description,
+    quantity: 1,
+    unitCode: 'ZZ',
+    unitValue: roundPenAmount(base),
+    affectation,
+  };
 }
 
 @Injectable()
 export class ContabilidadCpeUblService {
+  /**
+   * XML UBL 2.1 de factura/boleta. `igvPercent` es la tasa total (IGV + IPM)
+   * vigente a la fecha de emisión (taxParamsAt), informada como tributo 1000.
+   */
   buildSalesInvoiceXml(
     ctx: CpeSalesInvoiceEmitContext,
-  ): CpeUblInvoicePayload & { xml: string } {
-    const invoiceTypeCode = ctx.documentType === 'BOLETA' ? '03' : '01';
-    const customerDocType = ctx.customerRuc.length === 11 ? '6' : '1';
-    const payload: CpeUblInvoicePayload = {
-      invoiceTypeCode,
+    igvPercent: number,
+    detraccion?: CpeDetraccionInfo | null,
+  ): CpeUblInvoicePayload & {
+    xml: string;
+    build: CpeBuildResult;
+    document: CpeInvoiceDocument;
+  } {
+    const typeCode =
+      ctx.documentType === 'BOLETA'
+        ? CONTABILIDAD_CPE_DOCUMENT_TYPE_CODE.BOLETA
+        : CONTABILIDAD_CPE_DOCUMENT_TYPE_CODE.FACTURA;
+    const customerDocType = inferCustomerDocType(
+      ctx.customerRuc,
+      ctx.customerDocType,
+    );
+    const base =
+      ctx.currencyCode !== 'PEN' && ctx.foreignTaxableBase
+        ? Number(ctx.foreignTaxableBase)
+        : Number(ctx.taxableBase);
+    const lines = [
+      singleLine(
+        ctx.notes?.trim() || `Venta según comprobante ${ctx.fullNumber}`,
+        base,
+        ctx.taxAffectation,
+      ),
+    ];
+    // Forma de pago: crédito con una cuota (neto de detracción) cuando el
+    // vencimiento es posterior a la emisión; si no, contado.
+    const totals = computeCpeTotals(lines, igvPercent);
+    const installments =
+      ctx.dueDate && ctx.dueDate > ctx.issueDate
+        ? [
+            {
+              amount: roundPenAmount(
+                totals.totalAmount -
+                  (detraccion && ctx.currencyCode === 'PEN'
+                    ? detraccion.amountPen
+                    : 0),
+              ),
+              dueDate: ctx.dueDate,
+            },
+          ]
+        : [];
+    const document: CpeInvoiceDocument = {
+      typeCode,
+      series: ctx.series,
+      number: ctx.number,
+      issueDate: ctx.issueDate,
+      dueDate: ctx.dueDate,
+      currencyCode: ctx.currencyCode,
+      issuer: issuerParty(ctx),
+      customer: {
+        docType: customerDocType,
+        docNumber: ctx.customerRuc,
+        name: ctx.customerName,
+        address: ctx.customerAddress,
+      },
+      lines,
+      igvPercent,
+      detraccion: detraccion ?? null,
+      installments,
+    };
+    const finalBuild = buildInvoiceUbl(document);
+    return {
+      invoiceTypeCode: typeCode,
       documentRef: ctx.fullNumber,
       issueDate: ctx.issueDate,
       currencyCode: ctx.currencyCode,
@@ -35,98 +149,77 @@ export class ContabilidadCpeUblService {
       customerDocType,
       customerRuc: ctx.customerRuc,
       customerName: ctx.customerName,
-      taxableBase: ctx.taxableBase,
-      igvAmount: ctx.igvAmount,
-      totalAmount: ctx.totalAmount,
+      taxableBase: finalBuild.totals.lineExtension.toFixed(2),
+      igvAmount: finalBuild.totals.igvAmount.toFixed(2),
+      totalAmount: finalBuild.totals.totalAmount.toFixed(2),
       taxAffectation: ctx.taxAffectation,
+      igvPercent,
+      operationType: finalBuild.operationType,
+      xml: finalBuild.xml,
+      build: finalBuild,
+      document,
     };
-
-    const xml = this.renderInvoiceXml(payload);
-    return { ...payload, xml };
   }
 
-  private renderInvoiceXml(p: CpeUblInvoicePayload): string {
-    const uuid = `MARKAP-${p.documentRef.replace(/-/g, '')}-${Date.now()}`;
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
-         xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
-         xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
-  <cbc:UBLVersionID>2.1</cbc:UBLVersionID>
-  <cbc:CustomizationID>2.0</cbc:CustomizationID>
-  <cbc:ID>${this.escape(p.documentRef)}</cbc:ID>
-  <cbc:IssueDate>${p.issueDate}</cbc:IssueDate>
-  <cbc:InvoiceTypeCode listAgencyName="PE:SUNAT" listName="Tipo de Documento" listURI="urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo01">${p.invoiceTypeCode}</cbc:InvoiceTypeCode>
-  <cbc:DocumentCurrencyCode>${this.escape(p.currencyCode)}</cbc:DocumentCurrencyCode>
-  <cac:Signature>
-    <cbc:ID>MARKAP-SIGN</cbc:ID>
-    <cac:SignatoryParty>
-      <cac:PartyIdentification><cbc:ID>${this.escape(p.issuerRuc)}</cbc:ID></cac:PartyIdentification>
-      <cac:PartyName><cbc:Name>${this.escape(p.issuerLegalName)}</cbc:Name></cac:PartyName>
-    </cac:SignatoryParty>
-  </cac:Signature>
-  <cac:AccountingSupplierParty>
-    <cac:Party>
-      <cac:PartyIdentification><cbc:ID schemeID="6">${this.escape(p.issuerRuc)}</cbc:ID></cac:PartyIdentification>
-      <cac:PartyLegalEntity><cbc:RegistrationName>${this.escape(p.issuerLegalName)}</cbc:RegistrationName></cac:PartyLegalEntity>
-    </cac:Party>
-  </cac:AccountingSupplierParty>
-  <cac:AccountingCustomerParty>
-    <cac:Party>
-      <cac:PartyIdentification><cbc:ID schemeID="${p.customerDocType}">${this.escape(p.customerRuc)}</cbc:ID></cac:PartyIdentification>
-      <cac:PartyLegalEntity><cbc:RegistrationName>${this.escape(p.customerName)}</cbc:RegistrationName></cac:PartyLegalEntity>
-    </cac:Party>
-  </cac:AccountingCustomerParty>
-  <cac:TaxTotal>
-    <cbc:TaxAmount currencyID="${this.escape(p.currencyCode)}">${p.igvAmount}</cbc:TaxAmount>
-    <cac:TaxSubtotal>
-      <cbc:TaxableAmount currencyID="${this.escape(p.currencyCode)}">${p.taxableBase}</cbc:TaxableAmount>
-      <cbc:TaxAmount currencyID="${this.escape(p.currencyCode)}">${p.igvAmount}</cbc:TaxAmount>
-      <cac:TaxCategory>
-        <cac:TaxScheme><cbc:ID>1000</cbc:ID><cbc:Name>IGV</cbc:Name><cbc:TaxTypeCode>VAT</cbc:TaxTypeCode></cac:TaxScheme>
-      </cac:TaxCategory>
-    </cac:TaxSubtotal>
-  </cac:TaxTotal>
-  <cac:LegalMonetaryTotal>
-    <cbc:LineExtensionAmount currencyID="${this.escape(p.currencyCode)}">${p.taxableBase}</cbc:LineExtensionAmount>
-    <cbc:TaxInclusiveAmount currencyID="${this.escape(p.currencyCode)}">${p.totalAmount}</cbc:TaxInclusiveAmount>
-    <cbc:PayableAmount currencyID="${this.escape(p.currencyCode)}">${p.totalAmount}</cbc:PayableAmount>
-  </cac:LegalMonetaryTotal>
-  <cac:InvoiceLine>
-    <cbc:ID>1</cbc:ID>
-    <cbc:InvoicedQuantity unitCode="NIU">1</cbc:InvoicedQuantity>
-    <cbc:LineExtensionAmount currencyID="${this.escape(p.currencyCode)}">${p.taxableBase}</cbc:LineExtensionAmount>
-    <cac:Item><cbc:Description>Venta contable ${this.escape(p.documentRef)}</cbc:Description></cac:Item>
-    <cac:Price><cbc:PriceAmount currencyID="${this.escape(p.currencyCode)}">${p.taxableBase}</cbc:PriceAmount></cac:Price>
-  </cac:InvoiceLine>
-  <!-- UUID: ${uuid} -->
-</Invoice>`;
-  }
-
-  buildMockCdr(
-    documentRef: string,
-    responseCode: string,
-    description: string,
-  ): string {
-    return `<?xml version="1.0" encoding="UTF-8"?>
-<ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2">
-  <cbc:ResponseDate>${todayDateOnlyLima()}</cbc:ResponseDate>
-  <cbc:ResponseTime>${new Date().toISOString().slice(11, 19)}</cbc:ResponseTime>
-  <cac:DocumentResponse>
-    <cac:Response>
-      <cbc:ReferenceID>${this.escape(documentRef)}</cbc:ReferenceID>
-      <cbc:ResponseCode>${this.escape(responseCode)}</cbc:ResponseCode>
-      <cbc:Description>${this.escape(description)}</cbc:Description>
-    </cac:Response>
-  </cac:DocumentResponse>
-</ApplicationResponse>`;
-  }
-
-  private escape(value: string): string {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&apos;');
+  /** XML UBL 2.1 de nota de crédito/débito (una sola referencia desde 2027). */
+  buildSalesNoteXml(
+    ctx: CpeSalesNoteEmitContext,
+    igvPercent: number,
+    reasonCode: string,
+  ): CpeBuildResult & { document: CpeNoteDocument } {
+    if (!ctx.reference) {
+      throw new Error(
+        'La nota no está vinculada a un comprobante: indique el comprobante que modifica.',
+      );
+    }
+    const referenceTypeCode =
+      ctx.reference.documentType === 'BOLETA'
+        ? CONTABILIDAD_CPE_DOCUMENT_TYPE_CODE.BOLETA
+        : CONTABILIDAD_CPE_DOCUMENT_TYPE_CODE.FACTURA;
+    const reasonDescription =
+      ctx.reason?.trim() ||
+      (ctx.kind === 'CREDIT' ? 'Nota de crédito' : 'Nota de débito');
+    // En moneda extranjera la base sale del total en esa moneda.
+    const base =
+      ctx.currencyCode !== 'PEN' && ctx.foreignTotalAmount
+        ? ctx.reference.taxAffectation === 'TAXABLE'
+          ? roundPenAmount(
+              Number(ctx.foreignTotalAmount) / (1 + igvPercent / 100),
+            )
+          : Number(ctx.foreignTotalAmount)
+        : Number(ctx.taxableBase);
+    const document: CpeNoteDocument = {
+      kind: ctx.kind,
+      series: ctx.series,
+      number: ctx.number,
+      issueDate: ctx.issueDate,
+      currencyCode: ctx.currencyCode,
+      issuer: issuerParty(ctx),
+      customer: {
+        docType: inferCustomerDocType(ctx.customerRuc, ctx.customerDocType),
+        docNumber: ctx.customerRuc,
+        name: ctx.customerName,
+        address: ctx.customerAddress,
+      },
+      lines: [
+        singleLine(
+          reasonDescription,
+          base,
+          // La afectación se hereda del comprobante modificado.
+          ctx.reference.taxAffectation,
+        ),
+      ],
+      igvPercent,
+      reasonCode,
+      reasonDescription,
+      references: [
+        {
+          typeCode: referenceTypeCode,
+          series: ctx.reference.series,
+          number: ctx.reference.number,
+        },
+      ],
+    };
+    return { ...buildNoteUbl(document), document };
   }
 }

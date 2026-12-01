@@ -49,11 +49,38 @@ export interface ContabilidadInventorySnapshotDto {
 export interface ContabilidadElectronicDocumentLogDto {
   id: string;
   periodId: string | null;
+  legalEntityId: string | null;
+  /** Documento de origen (SALES_INVOICE, SALES_CREDIT_NOTE…) cuando lo hay. */
+  sourceType: string | null;
+  sourceId: string | null;
   documentKind: string;
   documentRef: string;
   sunatStatus: string;
+  /** Etiqueta del estado (Simulado, Aceptado…). */
+  statusLabel: string;
+  sunatResponseCode: string | null;
+  sunatResponseMessage: string | null;
+  /** true si la respuesta es del proveedor simulado (sin validez tributaria). */
+  isSimulated: boolean;
+  ticket: string | null;
+  /** Fecha de emisión del comprobante de origen (AAAA-MM-DD). */
+  issueDate: string | null;
+  /** Fecha límite de envío a SUNAT (AAAA-MM-DD). */
+  sendDeadline: string | null;
+  sentAt: string | null;
+  acceptedAt: string | null;
   xmlHash: string | null;
   cdrReference: string | null;
+  /** Proveedor que procesó el envío (MOCK, NUBEFACT…). */
+  providerCode: string | null;
+  /** Enlaces del OSE/PSE: representación impresa, XML firmado y CDR. */
+  pdfUrl: string | null;
+  xmlUrl: string | null;
+  cdrUrl: string | null;
+  /** Hay XML / CDR guardados en MARKAP para descargar. */
+  hasXml: boolean;
+  hasCdr: boolean;
+  lastCheckedAt: string | null;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -98,6 +125,33 @@ export interface IncomeTaxMonthlyTrendDto {
   netIncome: string;
   estimatedTax: string;
   accumulatedNetIncome: string;
+  /** Ingresos netos del mes (base del pago a cuenta / cuota RER). */
+  netRevenue: string;
+  /** Pago a cuenta (o cuota RER) calculado automáticamente. */
+  advancePayment: string;
+  advanceRatePercent: string;
+  advanceMethod: string;
+  /** Pago a cuenta que se resta del impuesto anual: pagado registrado o, si no, calculado. */
+  appliedAdvancePayment: string;
+  /** REGISTERED (pagado registrado) o COMPUTED (calculado). */
+  appliedAdvanceSource: string;
+}
+
+export interface IncomeTaxBracketLineDto {
+  label: string;
+  base: string;
+  ratePercent: string;
+  tax: string;
+}
+
+export interface IncomeTaxAdvancePaymentDto {
+  method: string;
+  methodLabel: string;
+  ratePercent: string;
+  base: string;
+  amount: string;
+  /** Coeficiente usado (ratio) o null si se aplicó el mínimo / 1% / RER. */
+  coefficient: string | null;
 }
 
 export interface IncomeTaxDetailDto {
@@ -114,15 +168,40 @@ export interface IncomeTaxDetailDto {
   estimatedTaxProvision: string;
   ytdNetIncome: string;
   ytdTaxableBase: string;
+  /** Ajustes tributarios netos del año (adiciones − deducciones): ytdTaxableBase − ytdNetIncome. */
+  ytdAdjustmentsNet: string;
   ytdEstimatedTax: string;
   rentaAccountBalance: string;
   adjustments: IncomeTaxAdjustmentsDto;
+  /** Retenciones de renta PRACTICADAS (4ta categoría a terceros): no son crédito propio. */
   retentionsPeriod: IncomeTaxRetentionLineDto[];
   retentionsPeriodTotal: string;
   retentionsYtdTotal: string;
+  /** Retenciones de renta SUFRIDAS (crédito contra el impuesto anual). */
+  sufferedRetentionsYtdTotal: string;
+  /**
+   * Pagos a cuenta aplicados del año (regla única, mes a mes): el pagado
+   * registrado si existe; si no, el calculado. Es lo que resta netTaxBalanceYtd.
+   */
   advancePaymentsYtd: string;
+  /** Meses del año con pago a cuenta registrado manualmente. */
+  registeredAdvanceMonths: number;
+  /** Impuesto estimado − pagos a cuenta aplicados − retenciones sufridas (con signo). */
   netTaxBalanceYtd: string;
   monthlyTrend: IncomeTaxMonthlyTrendDto[];
+  taxRegime: string;
+  taxRegimeLabel: string;
+  uit: string;
+  uitYear: number;
+  uitIsProvisional: boolean;
+  /** RER: false (sin declaración anual, la cuota mensual es definitiva). */
+  hasAnnualReturn: boolean;
+  ytdTaxBrackets: IncomeTaxBracketLineDto[];
+  /** Pago a cuenta del periodo calculado automáticamente (PDT 621, casilla 301 base). */
+  advancePayment: IncomeTaxAdvancePaymentDto;
+  /** Pagos a cuenta calculados del ejercicio hasta el periodo. */
+  computedAdvancePaymentsYtd: string;
+  ytdNetRevenue: string;
 }
 
 export interface UpsertIncomeTaxPeriodInput {
@@ -158,6 +237,22 @@ export interface ApplyJournalTemplateResultDto {
     costCenterId: string | null;
     description: string | null;
   }[];
+}
+
+export interface ResolvedExchangeRateDto {
+  currencyCode: string;
+  requestedDate: string;
+  /** Fecha de la publicación usada (la última igual o anterior a la pedida). */
+  rateDate: string;
+  isFallback: boolean;
+  buyRate: string;
+  sellRate: string;
+  /** Naturaleza de la operación (ASSET, SALE, COLLECTION, LIABILITY, PURCHASE, PAYMENT, TAX). */
+  nature: string;
+  /** BUY = compra, SELL = venta. */
+  side: 'BUY' | 'SELL';
+  sideLabel: string;
+  rate: string;
 }
 
 export interface ListExchangeRatesFilters {
@@ -201,6 +296,8 @@ export interface ListElectronicDocumentLogsFilters {
   periodId?: string;
   documentKind?: string;
   search?: string;
+  sourceType?: string;
+  sourceId?: string;
 }
 
 export interface CreateElectronicDocumentLogInput {
@@ -222,6 +319,21 @@ export interface ContabilidadExtensionsRepository {
     applicationId: string,
     input: UpsertExchangeRateInput,
   ): Promise<ContabilidadExchangeRateDto>;
+  /**
+   * Elimina un tipo de cambio. Los documentos ya registrados conservan el tipo
+   * de cambio que guardaron; devuelve el registro eliminado o null si no existe.
+   */
+  deleteExchangeRate(
+    applicationId: string,
+    id: string,
+  ): Promise<ContabilidadExchangeRateDto | null>;
+  /** Tipo de cambio para una fecha (o el último publicado antes) según la naturaleza. */
+  resolveExchangeRate(
+    applicationId: string,
+    currencyCode: string,
+    date: string,
+    nature?: string,
+  ): Promise<ResolvedExchangeRateDto>;
 
   listJournalTemplates(
     applicationId: string,

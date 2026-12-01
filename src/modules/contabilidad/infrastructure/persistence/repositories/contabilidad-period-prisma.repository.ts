@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { parseDateOnly } from '../../../../../shared/domain/utils/peru-date.util';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import {
   CONTABILIDAD_DEFAULT_COST_CENTERS,
@@ -61,18 +62,31 @@ export class ContabilidadPeriodPrismaRepository implements ContabilidadPeriodRep
     return row ? ContabilidadPeriodPrismaMapper.toPeriod(row) : null;
   }
 
-  async setPeriodStatus(
+  async countPeriods(
     applicationId: string,
-    id: string,
-    status: string,
-  ): Promise<ContabilidadPeriodDto> {
-    const row = await this.prisma.contabilidadPeriod.update({
-      where: { id },
-      data: { status },
+    legalEntityId: string,
+  ): Promise<number> {
+    return this.prisma.contabilidadPeriod.count({
+      where: { applicationId, legalEntityId },
     });
-    if (row.applicationId !== applicationId)
-      throw new Error('Periodo contable no encontrado.');
-    return ContabilidadPeriodPrismaMapper.toPeriod(row);
+  }
+
+  async findPeriodForDate(
+    applicationId: string,
+    legalEntityId: string,
+    date: string,
+  ): Promise<ContabilidadPeriodDto | null> {
+    const parsed = parseDateOnly(date);
+    if (Number.isNaN(parsed.getTime())) return null;
+    const row = await this.prisma.contabilidadPeriod.findFirst({
+      where: {
+        applicationId,
+        legalEntityId,
+        year: parsed.getUTCFullYear(),
+        month: parsed.getUTCMonth() + 1,
+      },
+    });
+    return row ? ContabilidadPeriodPrismaMapper.toPeriod(row) : null;
   }
 
   async ensureDefaultCostCenters(applicationId: string): Promise<void> {

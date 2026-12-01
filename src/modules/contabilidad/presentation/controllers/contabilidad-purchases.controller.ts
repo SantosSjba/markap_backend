@@ -20,6 +20,10 @@ import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadPurchasesOperationsService } from '../../application/services/contabilidad-purchases-operations.service';
 import {
+  CancelDocumentDto,
+  OptionalCancelDocumentDto,
+} from '../dtos/contabilidad/contabilidad-document-cancel.dto';
+import {
   CreatePurchaseCreditNoteDto,
   CreatePurchaseDebitNoteDto,
   CreatePurchaseInvoiceDto,
@@ -82,12 +86,14 @@ export class ContabilidadPurchasesController {
     @Query('supplierId') supplierId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('documentType') documentType?: string,
   ) {
     return this.purchases.listInvoices(applicationSlug, {
       periodId,
       supplierId,
       status,
       search,
+      documentType,
     });
   }
 
@@ -124,22 +130,38 @@ export class ContabilidadPurchasesController {
   cancelInvoice(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Body() body: OptionalCancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.purchases.cancelInvoice(applicationSlug, id);
+    return this.purchases.cancelInvoice(
+      applicationSlug,
+      id,
+      body ?? {},
+      req.user?.sub ?? null,
+    );
   }
 
   @Get('credit-notes')
   @ApiOperation({ summary: 'Listar notas de crédito de compra' })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'supplierId', required: false })
+  @ApiQuery({ name: 'invoiceId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'search', required: false })
   listCreditNotes(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('supplierId') supplierId?: string,
     @Query('search') search?: string,
+    @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.purchases.listCreditNotes(applicationSlug, {
-      periodId,
-      supplierId,
+      periodId: periodId || undefined,
+      supplierId: supplierId || undefined,
+      invoiceId: invoiceId || undefined,
+      status: status || undefined,
       search,
     });
   }
@@ -159,18 +181,47 @@ export class ContabilidadPurchasesController {
     );
   }
 
+  @Post('credit-notes/:id/cancel')
+  @ApiOperation({
+    summary:
+      'Anular nota de crédito de compra (revierte asiento y restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelCreditNote(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.purchases.cancelCreditNote(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
   @Get('debit-notes')
   @ApiOperation({ summary: 'Listar notas de débito de compra' })
   @ApiQuery({ name: 'applicationSlug', required: false })
+  @ApiQuery({ name: 'periodId', required: false })
+  @ApiQuery({ name: 'supplierId', required: false })
+  @ApiQuery({ name: 'invoiceId', required: false })
+  @ApiQuery({ name: 'status', required: false })
+  @ApiQuery({ name: 'search', required: false })
   listDebitNotes(
     @Query('applicationSlug') applicationSlug?: string,
     @Query('periodId') periodId?: string,
     @Query('supplierId') supplierId?: string,
     @Query('search') search?: string,
+    @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.purchases.listDebitNotes(applicationSlug, {
-      periodId,
-      supplierId,
+      periodId: periodId || undefined,
+      supplierId: supplierId || undefined,
+      invoiceId: invoiceId || undefined,
+      status: status || undefined,
       search,
     });
   }
@@ -190,6 +241,26 @@ export class ContabilidadPurchasesController {
     );
   }
 
+  @Post('debit-notes/:id/cancel')
+  @ApiOperation({
+    summary:
+      'Anular nota de débito de compra (revierte asiento y restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelDebitNote(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.purchases.cancelDebitNote(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
   @Get('payments')
   @ApiOperation({ summary: 'Listar pagos a proveedores' })
   @ApiQuery({ name: 'applicationSlug', required: false })
@@ -198,12 +269,33 @@ export class ContabilidadPurchasesController {
     @Query('periodId') periodId?: string,
     @Query('supplierId') supplierId?: string,
     @Query('invoiceId') invoiceId?: string,
+    @Query('status') status?: string,
   ) {
     return this.purchases.listPayments(applicationSlug, {
       periodId,
       supplierId,
       invoiceId,
+      status,
     });
+  }
+
+  @Post('payments/:id/cancel')
+  @ApiOperation({
+    summary: 'Anular pago (revierte asiento y movimiento, restituye saldo)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  cancelPayment(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Param('id') id: string,
+    @Body() body: CancelDocumentDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.purchases.cancelPayment(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
   }
 
   @Post('payments')

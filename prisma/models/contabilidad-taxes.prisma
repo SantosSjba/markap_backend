@@ -1,13 +1,18 @@
 /// Tributos: detracciones SPOT, retenciones, percepciones y tasas SUNAT.
 
 model ContabilidadDetraccionRate {
-  id            String  @id @default(uuid())
-  applicationId String  @map("application_id")
-  sunatCode     String  @map("sunat_code")
-  description   String
-  ratePercent   Decimal @map("rate_percent") @db.Decimal(5, 2)
-  minAmount     Decimal @default(700) @map("min_amount") @db.Decimal(14, 2)
-  isActive      Boolean @default(true) @map("is_active")
+  id             String    @id @default(uuid())
+  applicationId  String    @map("application_id")
+  sunatCode      String    @map("sunat_code")
+  description    String
+  ratePercent    Decimal   @map("rate_percent") @db.Decimal(5, 2)
+  minAmount      Decimal   @default(700) @map("min_amount") @db.Decimal(14, 2)
+  isActive       Boolean   @default(true) @map("is_active")
+  /// Vigencia de la tasa (RS 183-2004-SUNAT, anexos 1–3). Nulo = sin límite.
+  validFrom      DateTime? @map("valid_from") @db.Date
+  validTo        DateTime? @map("valid_to") @db.Date
+  annex          String?   @map("annex")
+  legalReference String?   @map("legal_reference")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -27,7 +32,11 @@ model ContabilidadDetraccion {
   id                 String    @id @default(uuid())
   applicationId      String    @map("application_id")
   periodId           String    @map("period_id")
+  /// PRACTICED: la empresa es compradora y deposita la detracción al proveedor.
+  /// SUFFERED: la empresa vendió y el cliente depositó en su cuenta del Banco de la Nación.
+  direction          String    @default("PRACTICED")
   purchaseInvoiceId  String?   @map("purchase_invoice_id")
+  salesInvoiceId     String?   @map("sales_invoice_id")
   rateId             String?   @map("rate_id")
   supplierRuc        String    @map("supplier_ruc")
   supplierName       String    @map("supplier_name")
@@ -41,6 +50,9 @@ model ContabilidadDetraccion {
   treasuryMovementId String?   @map("treasury_movement_id")
   journalEntryId     String?   @map("journal_entry_id")
   createdBy          String?   @map("created_by")
+  cancelledAt        DateTime? @map("cancelled_at")
+  cancelledBy        String?   @map("cancelled_by")
+  cancelReason       String?   @map("cancel_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -48,6 +60,7 @@ model ContabilidadDetraccion {
   application      Application                   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   period           ContabilidadPeriod            @relation(fields: [periodId], references: [id], onDelete: Restrict)
   purchaseInvoice  ContabilidadPurchaseInvoice?  @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
+  salesInvoice     ContabilidadSalesInvoice?     @relation(fields: [salesInvoiceId], references: [id], onDelete: SetNull)
   rate             ContabilidadDetraccionRate?   @relation(fields: [rateId], references: [id], onDelete: SetNull)
   treasuryMovement ContabilidadTreasuryMovement? @relation(fields: [treasuryMovementId], references: [id], onDelete: SetNull)
   journalEntry     ContabilidadJournalEntry?     @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
@@ -61,23 +74,31 @@ model ContabilidadDetraccion {
 }
 
 model ContabilidadRetention {
-  id                String   @id @default(uuid())
-  applicationId     String   @map("application_id")
-  periodId          String   @map("period_id")
-  retentionType     String   @map("retention_type")
-  counterpartyRuc   String   @map("counterparty_ruc")
-  counterpartyName  String   @map("counterparty_name")
-  documentType      String?  @map("document_type")
-  documentSeries    String?  @map("document_series")
-  documentNumber    String?  @map("document_number")
-  issueDate         DateTime @map("issue_date") @db.Date
-  taxableBase       Decimal  @map("taxable_base") @db.Decimal(14, 2)
-  ratePercent       Decimal  @map("rate_percent") @db.Decimal(5, 2)
-  amount            Decimal  @db.Decimal(14, 2)
-  purchaseInvoiceId String?  @map("purchase_invoice_id")
-  journalEntryId    String?  @map("journal_entry_id")
-  status            String   @default("ACTIVE")
-  createdBy         String?  @map("created_by")
+  id                String    @id @default(uuid())
+  applicationId     String    @map("application_id")
+  periodId          String    @map("period_id")
+  retentionType     String    @map("retention_type")
+  /// PRACTICED: la empresa es agente y retuvo (se declara aparte, PDT 626 / PLAME 4ta).
+  /// SUFFERED: un cliente agente retuvo a la empresa (reduce el IGV por pagar).
+  direction         String    @default("PRACTICED")
+  counterpartyRuc   String    @map("counterparty_ruc")
+  counterpartyName  String    @map("counterparty_name")
+  documentType      String?   @map("document_type")
+  documentSeries    String?   @map("document_series")
+  documentNumber    String?   @map("document_number")
+  issueDate         DateTime  @map("issue_date") @db.Date
+  taxableBase       Decimal   @map("taxable_base") @db.Decimal(14, 2)
+  ratePercent       Decimal   @map("rate_percent") @db.Decimal(5, 2)
+  amount            Decimal   @db.Decimal(14, 2)
+  purchaseInvoiceId String?   @map("purchase_invoice_id")
+  /// Retención sufrida: comprobante de venta al que el cliente aplicó la retención.
+  salesInvoiceId    String?   @map("sales_invoice_id")
+  journalEntryId    String?   @map("journal_entry_id")
+  status            String    @default("ACTIVE")
+  createdBy         String?   @map("created_by")
+  cancelledAt       DateTime? @map("cancelled_at")
+  cancelledBy       String?   @map("cancelled_by")
+  cancelReason      String?   @map("cancel_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -85,31 +106,41 @@ model ContabilidadRetention {
   application     Application                  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   period          ContabilidadPeriod           @relation(fields: [periodId], references: [id], onDelete: Restrict)
   purchaseInvoice ContabilidadPurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
+  salesInvoice    ContabilidadSalesInvoice?    @relation(fields: [salesInvoiceId], references: [id], onDelete: SetNull)
   journalEntry    ContabilidadJournalEntry?    @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
 
   updatedBy String? @map("updated_by")
 
   @@index([applicationId])
   @@index([periodId])
+  @@index([status])
   @@map("contabilidad_retentions")
 }
 
 model ContabilidadPerception {
-  id                 String   @id @default(uuid())
-  applicationId      String   @map("application_id")
-  periodId           String   @map("period_id")
-  perceptionType     String   @map("perception_type")
-  customerRuc        String   @map("customer_ruc")
-  customerName       String   @map("customer_name")
-  salesInvoiceId     String?  @map("sales_invoice_id")
-  issueDate          DateTime @map("issue_date") @db.Date
-  taxableBase        Decimal  @map("taxable_base") @db.Decimal(14, 2)
-  ratePercent        Decimal  @map("rate_percent") @db.Decimal(5, 2)
-  amount             Decimal  @db.Decimal(14, 2)
-  treasuryMovementId String?  @map("treasury_movement_id")
-  journalEntryId     String?  @map("journal_entry_id")
-  status             String   @default("ACTIVE")
-  createdBy          String?  @map("created_by")
+  id                 String    @id @default(uuid())
+  applicationId      String    @map("application_id")
+  periodId           String    @map("period_id")
+  perceptionType     String    @map("perception_type")
+  /// PRACTICED: la empresa es agente de percepción (PDT 697).
+  /// SUFFERED: un proveedor agente percibió a la empresa (reduce el IGV por pagar).
+  direction          String    @default("PRACTICED")
+  customerRuc        String    @map("customer_ruc")
+  customerName       String    @map("customer_name")
+  salesInvoiceId     String?   @map("sales_invoice_id")
+  /// Percepción sufrida: comprobante de compra del proveedor agente.
+  purchaseInvoiceId  String?   @map("purchase_invoice_id")
+  issueDate          DateTime  @map("issue_date") @db.Date
+  taxableBase        Decimal   @map("taxable_base") @db.Decimal(14, 2)
+  ratePercent        Decimal   @map("rate_percent") @db.Decimal(5, 2)
+  amount             Decimal   @db.Decimal(14, 2)
+  treasuryMovementId String?   @map("treasury_movement_id")
+  journalEntryId     String?   @map("journal_entry_id")
+  status             String    @default("ACTIVE")
+  createdBy          String?   @map("created_by")
+  cancelledAt        DateTime? @map("cancelled_at")
+  cancelledBy        String?   @map("cancelled_by")
+  cancelReason       String?   @map("cancel_reason")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -117,6 +148,7 @@ model ContabilidadPerception {
   application      Application                   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   period           ContabilidadPeriod            @relation(fields: [periodId], references: [id], onDelete: Restrict)
   salesInvoice     ContabilidadSalesInvoice?     @relation(fields: [salesInvoiceId], references: [id], onDelete: SetNull)
+  purchaseInvoice  ContabilidadPurchaseInvoice?  @relation(fields: [purchaseInvoiceId], references: [id], onDelete: SetNull)
   treasuryMovement ContabilidadTreasuryMovement? @relation(fields: [treasuryMovementId], references: [id], onDelete: SetNull)
   journalEntry     ContabilidadJournalEntry?     @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
 
@@ -124,5 +156,6 @@ model ContabilidadPerception {
 
   @@index([applicationId])
   @@index([periodId])
+  @@index([status])
   @@map("contabilidad_perceptions")
 }

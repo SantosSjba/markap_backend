@@ -10,9 +10,14 @@ import {
   CONTABILIDAD_DEFAULT_PERCEPTION_RATE,
   CONTABILIDAD_DEFAULT_RETENTION_RATES,
   CONTABILIDAD_DETRACTION_STATUS_LABELS,
+  CONTABILIDAD_TAX_RECORD_STATUS_LABELS,
+  taxRecordStatusFilter,
   CONTABILIDAD_PERCEPTION_TYPE_LABELS,
   CONTABILIDAD_RETENTION_TYPE,
   CONTABILIDAD_RETENTION_TYPE_LABELS,
+  CONTABILIDAD_WITHHOLDING_DIRECTION,
+  CONTABILIDAD_WITHHOLDING_DIRECTION_LABELS,
+  CONTABILIDAD_WITHHOLDING_THRESHOLD_PEN,
 } from '../../domain/constants/contabilidad-taxes.defaults';
 import { CONTABILIDAD_TREASURY_SOURCE_TYPE } from '../../domain/constants/contabilidad-treasury.defaults';
 import type { ContabilidadConfigRepository } from '../../domain/repositories/contabilidad-config.repository';
@@ -20,6 +25,7 @@ import { CONTABILIDAD_CONFIG_REPOSITORY } from '../../domain/repositories/contab
 import type { ContabilidadPeriodRepository } from '../../domain/repositories/contabilidad-period.repository';
 import { CONTABILIDAD_PERIOD_REPOSITORY } from '../../domain/repositories/contabilidad-period.repository';
 import type {
+  CancelWithholdingInput,
   ContabilidadTaxesRepository,
   CreateDetraccionInput,
   CreatePerceptionInput,
@@ -27,7 +33,10 @@ import type {
   PayDetraccionInput,
 } from '../../domain/repositories/contabilidad-taxes.repository';
 import { CONTABILIDAD_TAXES_REPOSITORY } from '../../domain/repositories/contabilidad-taxes.repository';
+import { CONTABILIDAD_IGV_RATE_MODE_LABELS } from '../../domain/constants/contabilidad-tax-parameters.defaults';
 import { parsePenAmount } from '../../domain/utils/contabilidad-journal-amounts';
+import { periodReferenceDate } from '../../domain/utils/contabilidad-tax-params.util';
+import { ContabilidadTaxParamsService } from './contabilidad-tax-params.service';
 
 const CONTABILIDAD_SLUG = 'contabilidad';
 
@@ -46,6 +55,39 @@ function assertRuc(ruc: string) {
   }
 }
 
+/**
+ * Retenciones, percepciones y detracciones siempre van vinculadas a un
+ * comprobante: el de la dirección practicada o el de la sufrida.
+ */
+function assertWithholdingLink(
+  direction: string | null | undefined,
+  practicedInvoiceId: string | null | undefined,
+  sufferedInvoiceId: string | null | undefined,
+  practicedLabel: string,
+  sufferedLabel: string,
+) {
+  const value = direction ?? CONTABILIDAD_WITHHOLDING_DIRECTION.PRACTICED;
+  if (
+    value !== CONTABILIDAD_WITHHOLDING_DIRECTION.PRACTICED &&
+    value !== CONTABILIDAD_WITHHOLDING_DIRECTION.SUFFERED
+  )
+    throw new BadRequestException('Dirección no válida.');
+  const practiced = value === CONTABILIDAD_WITHHOLDING_DIRECTION.PRACTICED;
+  if (practiced && !practicedInvoiceId?.trim())
+    throw new BadRequestException(`Indique ${practicedLabel}.`);
+  if (!practiced && !sufferedInvoiceId?.trim())
+    throw new BadRequestException(`Indique ${sufferedLabel}.`);
+}
+
+/** Filtros HTTP de detracciones, retenciones y percepciones. */
+export interface WithholdingListParams {
+  periodId?: string;
+  /** Detracción: estado exacto (vacío/ALL = todos). Retención/percepción: vacío = vigentes, ALL = todas. */
+  status?: string;
+  salesInvoiceId?: string;
+  purchaseInvoiceId?: string;
+}
+
 @Injectable()
 export class ContabilidadTaxesOperationsService {
   constructor(
@@ -59,7 +101,28 @@ export class ContabilidadTaxesOperationsService {
     private readonly config: ContabilidadConfigRepository,
     @Inject(APPLICATION_REPOSITORY)
     private readonly applications: ApplicationRepository,
+    private readonly taxParams: ContabilidadTaxParamsService,
   ) {}
+
+  /** Parámetros tributarios vigentes a una fecha (UIT, IGV/IPM, régimen) y tablas. */
+  async getTaxParameters(applicationSlug?: string, date?: string) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    const iso = date?.trim() || new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+      throw new BadRequestException('Fecha no válida (AAAA-MM-DD).');
+    }
+    const [params, tables, settings] = await Promise.all([
+      this.taxParams.taxParamsAt(applicationId, iso),
+      this.taxParams.loadTables(),
+      this.config.getSettings(applicationId),
+    ]);
+    return {
+      params,
+      tables,
+      igvRateMode: settings.igvRateMode,
+      igvRateModeLabels: CONTABILIDAD_IGV_RATE_MODE_LABELS,
+    };
+  }
 
   private async resolveApplicationId(
     applicationSlug?: string,
@@ -85,8 +148,14 @@ export class ContabilidadTaxesOperationsService {
     await this.taxes.ensureDefaults(applicationId);
     const settings = await this.config.getSettings(applicationId);
     if (!periodId) {
+      const params = await this.taxParams.taxParamsAt(
+        applicationId,
+        new Date().toISOString().slice(0, 10),
+      );
       return {
-        igvPercent: settings.igvPercent,
+        igvPercent: params.igv.totalPercent,
+        igvOnlyPercent: params.igv.igvPercent,
+        ipmPercent: params.igv.ipmPercent,
         isDetractionAgent: settings.isDetractionAgent,
         isRetentionAgent: settings.isRetentionAgent,
         isPerceptionAgent: settings.isPerceptionAgent,
@@ -100,8 +169,14 @@ export class ContabilidadTaxesOperationsService {
       periodId,
       settings.igvPercent,
     );
+    const params = await this.taxParams.taxParamsAt(
+      applicationId,
+      periodReferenceDate(period.year, period.month),
+    );
     return {
-      igvPercent: settings.igvPercent,
+      igvPercent: params.igv.totalPercent,
+      igvOnlyPercent: params.igv.igvPercent,
+      ipmPercent: params.igv.ipmPercent,
       isDetractionAgent: settings.isDetractionAgent,
       isRetentionAgent: settings.isRetentionAgent,
       isPerceptionAgent: settings.isPerceptionAgent,
@@ -123,7 +198,7 @@ export class ContabilidadTaxesOperationsService {
       periodId,
       settings.igvPercent,
     );
-    return { summary, igvPercent: settings.igvPercent };
+    return { summary, igvPercent: summary.igvPercent };
   }
 
   async exportPdt621(applicationSlug?: string, periodId?: string) {
@@ -147,21 +222,27 @@ export class ContabilidadTaxesOperationsService {
     }
   }
 
-  async listDetraccionRates(applicationSlug?: string) {
+  async listDetraccionRates(applicationSlug?: string, date?: string) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
-    const rates = await this.taxes.listDetraccionRates(applicationId);
-    return { rates };
+    const onDate = date?.trim() || undefined;
+    if (onDate && !/^\d{4}-\d{2}-\d{2}$/.test(onDate)) {
+      throw new BadRequestException('Fecha no válida (AAAA-MM-DD).');
+    }
+    const rates = await this.taxes.listDetraccionRates(applicationId, onDate);
+    return { rates, thresholdPen: CONTABILIDAD_WITHHOLDING_THRESHOLD_PEN };
   }
 
   async listDetracciones(
     applicationSlug?: string,
-    periodId?: string,
-    status?: string,
+    filters: WithholdingListParams = {},
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
+    const status = filters.status?.trim().toUpperCase();
     const detracciones = await this.taxes.listDetracciones(applicationId, {
-      periodId,
-      status,
+      periodId: filters.periodId || undefined,
+      status: status && status !== 'ALL' ? status : undefined,
+      salesInvoiceId: filters.salesInvoiceId || undefined,
+      purchaseInvoiceId: filters.purchaseInvoiceId || undefined,
     });
     return {
       detracciones,
@@ -176,7 +257,13 @@ export class ContabilidadTaxesOperationsService {
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     await this.assertOpenPeriod(applicationId, body.periodId);
-    assertRuc(body.supplierRuc);
+    assertWithholdingLink(
+      body.direction,
+      body.purchaseInvoiceId,
+      body.salesInvoiceId,
+      'la factura de compra',
+      'el comprobante de venta',
+    );
     if (!body.certificateNumber?.trim())
       throw new BadRequestException('Constancia requerida');
     try {
@@ -216,17 +303,21 @@ export class ContabilidadTaxesOperationsService {
 
   async listRetentions(
     applicationSlug?: string,
-    periodId?: string,
-    retentionType?: string,
+    filters: WithholdingListParams & { retentionType?: string } = {},
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     const retentions = await this.taxes.listRetentions(applicationId, {
-      periodId,
-      retentionType,
+      periodId: filters.periodId || undefined,
+      retentionType: filters.retentionType || undefined,
+      status: taxRecordStatusFilter(filters.status),
+      salesInvoiceId: filters.salesInvoiceId || undefined,
+      purchaseInvoiceId: filters.purchaseInvoiceId || undefined,
     });
     return {
       retentions,
+      statusLabels: CONTABILIDAD_TAX_RECORD_STATUS_LABELS,
       retentionTypeLabels: CONTABILIDAD_RETENTION_TYPE_LABELS,
+      directionLabels: CONTABILIDAD_WITHHOLDING_DIRECTION_LABELS,
       defaultRates: CONTABILIDAD_DEFAULT_RETENTION_RATES,
     };
   }
@@ -238,7 +329,14 @@ export class ContabilidadTaxesOperationsService {
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     await this.assertOpenPeriod(applicationId, body.periodId);
-    assertRuc(body.counterpartyRuc);
+    if (body.counterpartyRuc) assertRuc(body.counterpartyRuc);
+    assertWithholdingLink(
+      body.direction,
+      body.purchaseInvoiceId,
+      body.salesInvoiceId,
+      'la factura de compra',
+      'el comprobante de venta',
+    );
     if (
       !Object.values(CONTABILIDAD_RETENTION_TYPE).includes(
         body.retentionType as 'IGV' | 'RENTA',
@@ -263,14 +361,22 @@ export class ContabilidadTaxesOperationsService {
     }
   }
 
-  async listPerceptions(applicationSlug?: string, periodId?: string) {
+  async listPerceptions(
+    applicationSlug?: string,
+    filters: WithholdingListParams = {},
+  ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     const perceptions = await this.taxes.listPerceptions(applicationId, {
-      periodId,
+      periodId: filters.periodId || undefined,
+      status: taxRecordStatusFilter(filters.status),
+      salesInvoiceId: filters.salesInvoiceId || undefined,
+      purchaseInvoiceId: filters.purchaseInvoiceId || undefined,
     });
     return {
       perceptions,
+      statusLabels: CONTABILIDAD_TAX_RECORD_STATUS_LABELS,
       perceptionTypeLabels: CONTABILIDAD_PERCEPTION_TYPE_LABELS,
+      directionLabels: CONTABILIDAD_WITHHOLDING_DIRECTION_LABELS,
       defaultRate: CONTABILIDAD_DEFAULT_PERCEPTION_RATE,
     };
   }
@@ -282,21 +388,15 @@ export class ContabilidadTaxesOperationsService {
   ) {
     const applicationId = await this.resolveApplicationId(applicationSlug);
     await this.assertOpenPeriod(applicationId, body.periodId);
-    assertRuc(body.customerRuc);
-    if (!body.description?.trim())
-      throw new BadRequestException('Glosa requerida');
-    if (
-      body.sourceType === CONTABILIDAD_TREASURY_SOURCE_TYPE.CASH &&
-      !body.cashBoxId
-    ) {
-      throw new BadRequestException('Seleccione caja.');
-    }
-    if (
-      body.sourceType === CONTABILIDAD_TREASURY_SOURCE_TYPE.BANK &&
-      !body.bankAccountId
-    ) {
-      throw new BadRequestException('Seleccione cuenta bancaria.');
-    }
+    if (body.customerRuc) assertRuc(body.customerRuc);
+    // Practicada: comprobante de venta. Sufrida: factura de compra.
+    assertWithholdingLink(
+      body.direction,
+      body.salesInvoiceId,
+      body.purchaseInvoiceId,
+      'el comprobante de venta',
+      'la factura de compra',
+    );
     const rate =
       body.ratePercent !== undefined
         ? Number(body.ratePercent)
@@ -309,6 +409,48 @@ export class ContabilidadTaxesOperationsService {
         { ...body, ratePercent: rate },
         userId,
       );
+    } catch (e) {
+      return mapOperationError(e, this.persistenceErrors);
+    }
+  }
+
+  async cancelDetraccion(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelWithholdingInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.taxes.cancelDetraccion(applicationId, id, body, userId);
+    } catch (e) {
+      return mapOperationError(e, this.persistenceErrors);
+    }
+  }
+
+  async cancelRetention(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelWithholdingInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.taxes.cancelRetention(applicationId, id, body, userId);
+    } catch (e) {
+      return mapOperationError(e, this.persistenceErrors);
+    }
+  }
+
+  async cancelPerception(
+    applicationSlug: string | undefined,
+    id: string,
+    body: CancelWithholdingInput,
+    userId?: string | null,
+  ) {
+    const applicationId = await this.resolveApplicationId(applicationSlug);
+    try {
+      return await this.taxes.cancelPerception(applicationId, id, body, userId);
     } catch (e) {
       return mapOperationError(e, this.persistenceErrors);
     }

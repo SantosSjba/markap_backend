@@ -36,10 +36,10 @@ model District {
   provinceId String @map("province_id")
   name       String
 
-  province         Province          @relation(fields: [provinceId], references: [id], onDelete: Cascade)
-  addresses        Address[]
-  properties       Property[]
-  interiorProjects InteriorProject[]
+  province             Province              @relation(fields: [provinceId], references: [id], onDelete: Cascade)
+  addresses            Address[]
+  properties           Property[]
+  interiorProjects     InteriorProject[]
   arquitecturaProjects ArquitecturaProject[]
 
   createdAt DateTime @default(now()) @map("created_at")

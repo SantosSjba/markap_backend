@@ -30,6 +30,11 @@ const SENSITIVE_FIELDS = [
   'accessKey',
   'secretKey',
   'connectionString',
+  // Contabilidad: clave SOL y token del proveedor CPE (en claro y cifrados)
+  'solPassword',
+  'solPasswordEnc',
+  'apiToken',
+  'apiTokenEnc',
 ];
 
 export function createLoggerOptions(

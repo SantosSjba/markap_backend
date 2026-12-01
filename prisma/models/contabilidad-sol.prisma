@@ -1,14 +1,17 @@
 /// Credenciales SOL y log de declaraciones SUNAT por entidad legal.
 
 model ContabilidadSolCredentials {
-  id              String  @id @default(uuid())
-  applicationId   String  @map("application_id")
-  legalEntityId   String  @map("legal_entity_id")
-  solUser         String  @map("sol_user")
-  solPasswordHint String? @map("sol_password_hint")
-  solPasswordEnc  String? @map("sol_password_enc") @db.Text
-  useSandbox      Boolean @default(true) @map("use_sandbox")
-  isActive        Boolean @default(true) @map("is_active")
+  id                    String  @id @default(uuid())
+  applicationId         String  @map("application_id")
+  legalEntityId         String  @map("legal_entity_id")
+  solUser               String  @map("sol_user")
+  solPasswordHint       String? @map("sol_password_hint")
+  /// Clave SOL cifrada AES-256-GCM (formato v1:iv:tag:data, clave CONTABILIDAD_SECRETS_KEY).
+  solPasswordEnc        String? @map("sol_password_enc") @db.Text
+  /// true cuando la clave anterior (base64) se borró en la migración y debe volver a ingresarse.
+  secretReentryRequired Boolean @default(false) @map("secret_reentry_required")
+  useSandbox            Boolean @default(true) @map("use_sandbox")
+  isActive              Boolean @default(true) @map("is_active")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

@@ -38,6 +38,10 @@ export const ContabilidadConfigPrismaMapper = {
     isRetentionAgent: boolean;
     isPerceptionAgent: boolean;
     igvPercent: unknown;
+    igvRateMode: string;
+    sireObligated: boolean;
+    previousYearIncome: unknown;
+    incomeTaxCoefficient: unknown;
     currencyCode: string;
     fiscalYearStartMonth: number;
     amountDecimals: number;
@@ -48,6 +52,14 @@ export const ContabilidadConfigPrismaMapper = {
       isRetentionAgent: row.isRetentionAgent,
       isPerceptionAgent: row.isPerceptionAgent,
       igvPercent: Number(row.igvPercent),
+      igvRateMode: row.igvRateMode,
+      sireObligated: row.sireObligated,
+      previousYearIncome:
+        row.previousYearIncome === null ? null : Number(row.previousYearIncome),
+      incomeTaxCoefficient:
+        row.incomeTaxCoefficient === null
+          ? null
+          : Number(row.incomeTaxCoefficient),
       currencyCode: row.currencyCode,
       fiscalYearStartMonth: row.fiscalYearStartMonth,
       amountDecimals: row.amountDecimals,

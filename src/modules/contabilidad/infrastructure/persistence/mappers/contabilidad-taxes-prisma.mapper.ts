@@ -7,6 +7,13 @@ import type {
 } from '../../../domain/repositories/contabilidad-taxes.repository';
 import { formatPenAmount } from '../../../domain/utils/contabilidad-journal-amounts';
 
+type InvoiceRef = { series: string; number: string } | null | undefined;
+
+function invoiceRef(...refs: InvoiceRef[]): string | null {
+  const ref = refs.find((r) => r != null);
+  return ref ? `${ref.series}-${ref.number}` : null;
+}
+
 export const ContabilidadTaxesPrismaMapper = {
   toDetraccionRate(row: {
     id: string;
@@ -15,6 +22,9 @@ export const ContabilidadTaxesPrismaMapper = {
     ratePercent: { toString(): string } | number;
     minAmount: { toString(): string } | number;
     isActive: boolean;
+    validFrom?: Date | null;
+    validTo?: Date | null;
+    annex?: string | null;
   }): ContabilidadDetraccionRateDto {
     return {
       id: row.id,
@@ -23,13 +33,18 @@ export const ContabilidadTaxesPrismaMapper = {
       ratePercent: formatPenAmount(Number(row.ratePercent)),
       minAmount: formatPenAmount(Number(row.minAmount)),
       isActive: row.isActive,
+      validFrom: row.validFrom ? formatDateOnly(row.validFrom) : null,
+      validTo: row.validTo ? formatDateOnly(row.validTo) : null,
+      annex: row.annex ?? null,
     };
   },
 
   toDetraccion(row: {
     id: string;
     periodId: string;
+    direction?: string;
     purchaseInvoiceId: string | null;
+    salesInvoiceId?: string | null;
     rateId: string | null;
     supplierRuc: string;
     supplierName: string;
@@ -43,16 +58,20 @@ export const ContabilidadTaxesPrismaMapper = {
     treasuryMovementId: string | null;
     journalEntryId: string | null;
     createdAt: Date;
+    cancelledAt?: Date | null;
+    cancelledBy?: string | null;
+    cancelReason?: string | null;
     purchaseInvoice?: { series: string; number: string } | null;
+    salesInvoice?: { series: string; number: string } | null;
     rate?: { description: string } | null;
   }): ContabilidadDetraccionDto {
     return {
       id: row.id,
       periodId: row.periodId,
+      direction: row.direction ?? 'PRACTICED',
       purchaseInvoiceId: row.purchaseInvoiceId,
-      invoiceFullNumber: row.purchaseInvoice
-        ? `${row.purchaseInvoice.series}-${row.purchaseInvoice.number}`
-        : null,
+      salesInvoiceId: row.salesInvoiceId ?? null,
+      invoiceFullNumber: invoiceRef(row.purchaseInvoice, row.salesInvoice),
       rateId: row.rateId,
       rateDescription: row.rate?.description ?? null,
       supplierRuc: row.supplierRuc,
@@ -66,6 +85,9 @@ export const ContabilidadTaxesPrismaMapper = {
       paidAt: row.paidAt?.toISOString() ?? null,
       treasuryMovementId: row.treasuryMovementId,
       journalEntryId: row.journalEntryId,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      cancelledBy: row.cancelledBy ?? null,
+      cancelReason: row.cancelReason ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   },
@@ -74,6 +96,7 @@ export const ContabilidadTaxesPrismaMapper = {
     id: string;
     periodId: string;
     retentionType: string;
+    direction?: string;
     counterpartyRuc: string;
     counterpartyName: string;
     documentType: string | null;
@@ -84,9 +107,15 @@ export const ContabilidadTaxesPrismaMapper = {
     ratePercent: { toString(): string } | number;
     amount: { toString(): string } | number;
     purchaseInvoiceId: string | null;
+    salesInvoiceId?: string | null;
     journalEntryId: string | null;
     status: string;
     createdAt: Date;
+    cancelledAt?: Date | null;
+    cancelledBy?: string | null;
+    cancelReason?: string | null;
+    purchaseInvoice?: { series: string; number: string } | null;
+    salesInvoice?: { series: string; number: string } | null;
   }): ContabilidadRetentionDto {
     const fullDocument =
       row.documentSeries && row.documentNumber
@@ -96,6 +125,7 @@ export const ContabilidadTaxesPrismaMapper = {
       id: row.id,
       periodId: row.periodId,
       retentionType: row.retentionType,
+      direction: row.direction ?? 'PRACTICED',
       counterpartyRuc: row.counterpartyRuc,
       counterpartyName: row.counterpartyName,
       documentType: row.documentType,
@@ -107,8 +137,13 @@ export const ContabilidadTaxesPrismaMapper = {
       ratePercent: formatPenAmount(Number(row.ratePercent)),
       amount: formatPenAmount(Number(row.amount)),
       purchaseInvoiceId: row.purchaseInvoiceId,
+      salesInvoiceId: row.salesInvoiceId ?? null,
+      invoiceFullNumber: invoiceRef(row.purchaseInvoice, row.salesInvoice),
       journalEntryId: row.journalEntryId,
       status: row.status,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      cancelledBy: row.cancelledBy ?? null,
+      cancelReason: row.cancelReason ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   },
@@ -117,9 +152,11 @@ export const ContabilidadTaxesPrismaMapper = {
     id: string;
     periodId: string;
     perceptionType: string;
+    direction?: string;
     customerRuc: string;
     customerName: string;
     salesInvoiceId: string | null;
+    purchaseInvoiceId?: string | null;
     issueDate: Date;
     taxableBase: { toString(): string } | number;
     ratePercent: { toString(): string } | number;
@@ -128,18 +165,22 @@ export const ContabilidadTaxesPrismaMapper = {
     journalEntryId: string | null;
     status: string;
     createdAt: Date;
+    cancelledAt?: Date | null;
+    cancelledBy?: string | null;
+    cancelReason?: string | null;
     salesInvoice?: { series: string; number: string } | null;
+    purchaseInvoice?: { series: string; number: string } | null;
   }): ContabilidadPerceptionDto {
     return {
       id: row.id,
       periodId: row.periodId,
       perceptionType: row.perceptionType,
+      direction: row.direction ?? 'PRACTICED',
       customerRuc: row.customerRuc,
       customerName: row.customerName,
       salesInvoiceId: row.salesInvoiceId,
-      invoiceFullNumber: row.salesInvoice
-        ? `${row.salesInvoice.series}-${row.salesInvoice.number}`
-        : null,
+      purchaseInvoiceId: row.purchaseInvoiceId ?? null,
+      invoiceFullNumber: invoiceRef(row.salesInvoice, row.purchaseInvoice),
       issueDate: formatDateOnly(row.issueDate),
       taxableBase: formatPenAmount(Number(row.taxableBase)),
       ratePercent: formatPenAmount(Number(row.ratePercent)),
@@ -147,6 +188,9 @@ export const ContabilidadTaxesPrismaMapper = {
       treasuryMovementId: row.treasuryMovementId,
       journalEntryId: row.journalEntryId,
       status: row.status,
+      cancelledAt: row.cancelledAt?.toISOString() ?? null,
+      cancelledBy: row.cancelledBy ?? null,
+      cancelReason: row.cancelReason ?? null,
       createdAt: row.createdAt.toISOString(),
     };
   },

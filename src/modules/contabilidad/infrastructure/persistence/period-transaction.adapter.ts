@@ -13,4 +13,7 @@ export class PeriodTransactionAdapter extends PeriodTransactionPort {
       return work();
     });
   }
+  run<T>(work: () => Promise<T>): Promise<T> {
+    return this.prisma.atomic(work);
+  }
 }

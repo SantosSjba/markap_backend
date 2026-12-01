@@ -1,16 +1,27 @@
 /// Facturación electrónica CPE — configuración OSE/PSE por entidad legal.
 
 model ContabilidadCpeProviderConfig {
-  id              String  @id @default(uuid())
-  applicationId   String  @map("application_id")
-  legalEntityId   String  @map("legal_entity_id")
-  providerCode    String  @default("MOCK") @map("provider_code")
-  apiBaseUrl      String? @map("api_base_url")
-  apiTokenHint    String? @map("api_token_hint")
-  apiTokenEnc     String? @map("api_token_enc") @db.Text
-  certificateHint String? @map("certificate_hint")
-  useSandbox      Boolean @default(true) @map("use_sandbox")
-  isActive        Boolean @default(true) @map("is_active")
+  id                    String  @id @default(uuid())
+  applicationId         String  @map("application_id")
+  legalEntityId         String  @map("legal_entity_id")
+  providerCode          String  @default("MOCK") @map("provider_code")
+  apiBaseUrl            String? @map("api_base_url")
+  apiTokenHint          String? @map("api_token_hint")
+  /// Token cifrado AES-256-GCM (formato v1:iv:tag:data, clave CONTABILIDAD_SECRETS_KEY).
+  apiTokenEnc           String? @map("api_token_enc") @db.Text
+  /// true cuando el token anterior (base64) se borró en la migración y debe volver a ingresarse.
+  secretReentryRequired Boolean @default(false) @map("secret_reentry_required")
+  certificateHint       String? @map("certificate_hint")
+  useSandbox            Boolean @default(true) @map("use_sandbox")
+  isActive              Boolean @default(true) @map("is_active")
+  /// true: el comprobante de venta se envía al proveedor apenas se registra; false: envío manual.
+  autoEmitOnCreate      Boolean @default(false) @map("auto_emit_on_create")
+  /// Cuenta de detracciones del emisor en el Banco de la Nación (se informa en el CPE).
+  detractionAccount     String? @map("detraction_account")
+  /// Último «Probar conexión» (sin datos sensibles).
+  lastTestAt            DateTime? @map("last_test_at")
+  lastTestOk            Boolean?  @map("last_test_ok")
+  lastTestMessage       String?   @map("last_test_message")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

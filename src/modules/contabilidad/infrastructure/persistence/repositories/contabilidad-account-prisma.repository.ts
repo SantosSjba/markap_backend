@@ -2,7 +2,11 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../../../shared/infrastructure/database/prisma/prisma.service';
 import { filterPcgeCatalogByClasses } from '../../../domain/constants/contabilidad-pcge-catalog';
-import { CONTABILIDAD_PCGE_SEED } from '../../../domain/constants/contabilidad-pcge.defaults';
+import {
+  CONTABILIDAD_ACTIVE_CHART_VERSION,
+  CONTABILIDAD_PCGE_SEED,
+} from '../../../domain/constants/contabilidad-pcge.defaults';
+import { accountLevelFromCode } from '../../../domain/utils/contabilidad-account-rules.util';
 import type {
   ContabilidadAccountFlatDto,
   ContabilidadAccountRepository,
@@ -39,6 +43,7 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
           isMovement: row.isMovement,
           isSystem: true,
           sortOrder: row.sortOrder,
+          chartVersion: CONTABILIDAD_ACTIVE_CHART_VERSION,
         },
       });
       idByCode.set(row.code, created.id);
@@ -59,10 +64,14 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
 
     const existingRows = await this.prisma.contabilidadAccount.findMany({
       where: { applicationId },
-      select: { id: true, code: true },
+      select: { id: true, code: true, isMovement: true },
     });
     const existingCodes = new Set(existingRows.map((r) => r.code));
     const idByCode = new Map(existingRows.map((r) => [r.code, r.id]));
+    // Una cuenta de movimiento existente no puede recibir subcuentas importadas.
+    const movementCodes = new Set(
+      existingRows.filter((r) => r.isMovement).map((r) => r.code),
+    );
 
     let created = 0;
     let skipped = 0;
@@ -77,7 +86,7 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
       const parentId = row.parentCode
         ? (idByCode.get(row.parentCode) ?? null)
         : null;
-      if (row.parentCode && !parentId) {
+      if (row.parentCode && (!parentId || movementCodes.has(row.parentCode))) {
         pendingParent += 1;
         continue;
       }
@@ -93,6 +102,7 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
           isMovement: row.isMovement,
           isSystem: true,
           sortOrder: row.sortOrder,
+          chartVersion: CONTABILIDAD_ACTIVE_CHART_VERSION,
         },
       });
       idByCode.set(row.code, createdRow.id);
@@ -177,11 +187,14 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
         parentId: input.parentId,
         code: input.code.trim(),
         name: input.name.trim(),
-        level: parent.level + 1,
-        accountType: input.accountType,
+        level: accountLevelFromCode(input.code),
+        // El tipo siempre se hereda de la cuenta padre.
+        accountType: parent.accountType,
         isMovement: input.isMovement,
         isSystem: false,
         sortOrder: input.sortOrder ?? 0,
+        chartVersion: parent.chartVersion,
+        analyticalDestinationCode: input.analyticalDestinationCode ?? null,
       },
     });
     return ContabilidadAccountPrismaMapper.toFlat(row);
@@ -203,7 +216,12 @@ export class ContabilidadAccountPrismaRepository implements ContabilidadAccountR
     if (input.isMovement !== undefined) data.isMovement = input.isMovement;
     if (input.sortOrder !== undefined) data.sortOrder = input.sortOrder;
     if (input.isActive !== undefined) data.isActive = input.isActive;
-    if (input.code !== undefined) data.code = input.code.trim();
+    if (input.code !== undefined) {
+      data.code = input.code.trim();
+      data.level = accountLevelFromCode(input.code);
+    }
+    if (input.analyticalDestinationCode !== undefined)
+      data.analyticalDestinationCode = input.analyticalDestinationCode || null;
 
     const row = await this.prisma.contabilidadAccount.update({
       where: { id },

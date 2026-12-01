@@ -20,6 +20,10 @@ import type { Request } from 'express';
 import { JwtAuthGuard } from '../../../../shared/presentation/guards/jwt-auth.guard';
 import { ContabilidadPeriodOperationsService } from '../../application/services/contabilidad-period-operations.service';
 import {
+  CreateYearPeriodsDto,
+  SetPeriodStatusDto,
+} from '../dtos/contabilidad/contabilidad-closing.dto';
+import {
   CreateContabilidadCostCenterDto,
   UpdateContabilidadCostCenterDto,
 } from '../dtos/contabilidad/contabilidad-cost-centers.dto';
@@ -36,7 +40,8 @@ export class ContabilidadPeriodsController {
 
   @Get('contabilidad-periods')
   @ApiOperation({
-    summary: 'Listar periodos del año (crea los 12 meses si faltan)',
+    summary:
+      'Listar periodos del año (solo lectura; crear con POST contabilidad-periods/year)',
   })
   @ApiQuery({ name: 'applicationSlug', required: false })
   @ApiQuery({ name: 'year', required: false })
@@ -50,13 +55,32 @@ export class ContabilidadPeriodsController {
     return this.operations.listPeriods(applicationSlug, y, legalEntityId);
   }
 
+  @Post('contabilidad-periods/year')
+  @ApiOperation({ summary: 'Crear los 12 periodos de un año (los que falten)' })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  createYearPeriods(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Body() body: CreateYearPeriodsDto,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.operations.createYearPeriods(
+      applicationSlug,
+      Number(body.year),
+      body.legalEntityId ?? undefined,
+      req.user?.sub ?? null,
+    );
+  }
+
   @Patch('contabilidad-periods/:id/status')
-  @ApiOperation({ summary: 'Abrir o cerrar periodo contable' })
+  @ApiOperation({
+    summary:
+      'Cerrar o reabrir periodo (aplica el checklist de cierre; reabrir exige motivo)',
+  })
   @ApiQuery({ name: 'applicationSlug', required: false })
   setPeriodStatus(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
-    @Body() body: { status: 'OPEN' | 'CLOSED' },
+    @Body() body: SetPeriodStatusDto,
     @Req() req: Request & { user?: { sub?: string } },
   ) {
     return this.operations.setPeriodStatus(
@@ -64,6 +88,7 @@ export class ContabilidadPeriodsController {
       id,
       body.status,
       req.user?.sub ?? null,
+      body.reason ?? undefined,
     );
   }
 
@@ -84,8 +109,28 @@ export class ContabilidadPeriodsController {
   createCostCenter(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Body() body: CreateContabilidadCostCenterDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.operations.createCostCenter(applicationSlug, body);
+    return this.operations.createCostCenter(
+      applicationSlug,
+      body,
+      req.user?.sub ?? null,
+    );
+  }
+
+  @Post('contabilidad-cost-centers/defaults')
+  @ApiOperation({
+    summary: 'Crear los centros de costo por defecto (si no hay ninguno)',
+  })
+  @ApiQuery({ name: 'applicationSlug', required: false })
+  createDefaultCostCenters(
+    @Query('applicationSlug') applicationSlug: string | undefined,
+    @Req() req: Request & { user?: { sub?: string } },
+  ) {
+    return this.operations.createDefaultCostCenters(
+      applicationSlug,
+      req.user?.sub ?? null,
+    );
   }
 
   @Patch('contabilidad-cost-centers/:id')
@@ -95,8 +140,14 @@ export class ContabilidadPeriodsController {
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
     @Body() body: UpdateContabilidadCostCenterDto,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.operations.updateCostCenter(applicationSlug, id, body);
+    return this.operations.updateCostCenter(
+      applicationSlug,
+      id,
+      body,
+      req.user?.sub ?? null,
+    );
   }
 
   @Patch('contabilidad-cost-centers/:id/deactivate')
@@ -105,7 +156,12 @@ export class ContabilidadPeriodsController {
   deactivateCostCenter(
     @Query('applicationSlug') applicationSlug: string | undefined,
     @Param('id') id: string,
+    @Req() req: Request & { user?: { sub?: string } },
   ) {
-    return this.operations.deactivateCostCenter(applicationSlug, id);
+    return this.operations.deactivateCostCenter(
+      applicationSlug,
+      id,
+      req.user?.sub ?? null,
+    );
   }
 }
